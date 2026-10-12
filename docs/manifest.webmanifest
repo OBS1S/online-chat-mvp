@@ -1,0 +1,10 @@
+{
+  "name": "Линия — онлайн-чат",
+  "short_name": "Линия",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f8f6fc",
+  "theme_color": "#25193c",
+  "lang": "ru"
+}
