@@ -10,6 +10,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const types = Object.freeze({
   "index.html": "text/html; charset=utf-8",
   "style.css": "text/css; charset=utf-8",
+  "client.js": "text/javascript; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
   "config.js": "text/javascript; charset=utf-8",
   "demo.json": "application/json; charset=utf-8",
@@ -104,7 +105,7 @@ export async function makeChatServer({
       res.writeHead(200, {
         "Content-Type": types[filename],
         "Cache-Control": "no-cache",
-        "Content-Security-Policy": "default-src 'self'; connect-src 'self' https:; img-src 'self' data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        "Content-Security-Policy": "default-src 'self'; connect-src 'self' https:; img-src 'self' data: blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
       });
       res.end(req.method === "HEAD" ? undefined : content);
     } catch (error) {

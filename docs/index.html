@@ -3,119 +3,118 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#25193c">
-  <meta name="description" content="Линия — общий онлайн-чат с историей переписки.">
-  <title>Линия — онлайн-чат</title>
-  <link rel="manifest" href="./manifest.webmanifest">
+  <meta name="theme-color" content="#18191c">
+  <meta name="description" content="Линия — личные и групповые чаты.">
+  <title>Линия — чаты</title>
   <link rel="icon" href="./favicon.png" type="image/png">
+  <link rel="manifest" href="./manifest.webmanifest">
   <link rel="stylesheet" href="./style.css">
   <script type="module" src="./app.js"></script>
 </head>
 <body>
-  <a class="skip" href="#conversation">К переписке</a>
   <header class="top">
-    <a class="brand" href="./" aria-label="Линия, главная">
-      <span class="brand-mark" aria-hidden="true"><i></i><i></i></span>
-      <span>линия<span class="brand-period">.</span></span>
-    </a>
-    <div class="top-divider"></div>
-    <span class="top-caption">Онлайн-чат</span>
-    <div class="top-actions">
-      <a class="about-link" href="?view=about">О проекте</a>
-      <span class="network" id="network" role="status"><i></i><span>Подключение</span></span>
-    </div>
+    <a class="brand" href="./"><span class="logo" aria-hidden="true"></span>Линия</a>
+    <div class="top-right"><span id="status" role="status">Подключение…</span><a id="open-account" href="./?account" hidden>Войти</a></div>
   </header>
 
-  <section class="auth-shell" id="auth" hidden aria-labelledby="auth-title">
-    <div class="auth-card">
-      <div class="auth-mark brand-mark" aria-hidden="true"><i></i><i></i></div>
-      <h1 id="auth-title">Вход в чат</h1>
-      <p class="muted" id="auth-copy">Войдите, чтобы продолжить переписку.</p>
-      <form id="auth-form">
-        <div id="name-field" hidden><label for="name">Имя</label><input id="name" name="name" maxlength="32" autocomplete="nickname" disabled></div>
-        <div><label for="email">Электронная почта</label><input id="email" name="email" type="email" maxlength="120" autocomplete="email" required></div>
-        <div><label for="password">Пароль</label><input id="password" name="password" type="password" minlength="8" maxlength="128" autocomplete="current-password" required></div>
-        <p id="auth-error" class="form-error" role="alert" hidden></p>
-        <button id="auth-submit" class="primary" type="submit">Войти</button>
+  <main id="account" class="auth" hidden>
+    <section class="glass auth-card" aria-labelledby="account-title">
+      <h1 id="account-title" tabindex="-1">Вход</h1>
+      <form id="account-form">
+        <label id="nickname-field" hidden>Ник<input id="account-name" name="name" maxlength="32" autocomplete="nickname" disabled></label>
+        <label>Эл. почта<input id="account-email" name="email" type="email" autocomplete="email" maxlength="120" required></label>
+        <label>Пароль<input id="account-password" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
+        <p class="error" id="account-error" role="alert" hidden></p>
+        <button id="account-submit" class="primary" type="submit">Войти</button>
       </form>
-      <button id="auth-toggle" class="text-button" type="button">Создать аккаунт</button>
-    </div>
-  </section>
-
-  <main class="about-page" id="about" hidden>
-    <article>
-      <div class="auth-mark brand-mark" aria-hidden="true"><i></i><i></i></div>
-      <h1>Линия</h1>
-      <p>Учебный проект онлайн-чата. В общей переписке можно отправлять сообщения и просматривать историю с именами авторов и временем отправки.</p>
-      <p class="about-author">Александр Рогов, ИКБО-63-24</p>
-      <a class="primary about-action" href="./">Открыть чат</a>
-    </article>
-    <footer>Проект «Онлайн-чат»</footer>
-  </main>
-
-  <main class="layout" id="workspace" hidden data-view="inbox">
-    <aside class="inbox" id="inbox" aria-labelledby="inbox-title">
-      <div class="inbox-body">
-        <h1 id="inbox-title">Чаты</h1>
-        <div class="inbox-label">Рабочее пространство</div>
-        <button class="channel" type="button" id="channel" aria-current="true" aria-controls="conversation">
-          <span class="channel-avatar" aria-hidden="true">#</span>
-          <span class="channel-text"><strong>Общий чат</strong><small id="preview">Переписка участников</small></span>
-          <time id="preview-time"></time>
-        </button>
-      </div>
-      <div class="profile">
-        <span class="avatar my-avatar" id="profile-avatar" aria-hidden="true">Г</span>
-        <span class="profile-text"><strong id="profile-name">Гость</strong><small id="profile-note">Участник</small></span>
-        <button class="icon-button" id="logout" type="button" aria-label="Выйти" title="Выйти"><span class="icon icon-exit" aria-hidden="true"></span></button>
-      </div>
-    </aside>
-
-    <section class="conversation" id="conversation" aria-labelledby="conversation-title" tabindex="-1">
-      <header class="conversation-head">
-        <button class="icon-button back" id="back" type="button" aria-label="Вернуться к списку чатов"><span class="icon icon-back" aria-hidden="true"></span></button>
-        <span class="channel-avatar room-avatar" aria-hidden="true">#</span>
-        <div class="room-title">
-          <h2 id="conversation-title">Общий чат</h2>
-          <p>Переписка участников</p>
-        </div>
-        <button class="icon-button toggle-info" type="button" id="show-info" aria-controls="details" aria-expanded="false" aria-label="Сведения о чате" title="Сведения о чате"><span class="icon icon-info" aria-hidden="true">i</span></button>
-      </header>
-      <div id="timeline" class="timeline" tabindex="0" aria-label="История сообщений">
-        <p class="loading" id="loading" role="status">Загружаем историю…</p>
-        <div class="history-error" id="history-error" role="alert" hidden><span id="history-error-copy"></span><button class="text-button" type="button" id="retry">Повторить</button></div>
-        <p class="empty" id="empty" hidden>История пока пуста. Напишите первое сообщение.</p>
-        <ol class="messages" id="messages" aria-label="Сообщения"></ol>
-      </div>
-      <form class="composer" id="message-form">
-        <label for="message" class="visually-hidden">Сообщение</label>
-        <div class="composer-box">
-          <textarea id="message" name="text" rows="1" maxlength="500" placeholder="Написать сообщение…"></textarea>
-          <button type="submit" class="primary send" id="send" aria-label="Отправить сообщение"><span class="send-label">Отправить</span><span class="icon icon-send" aria-hidden="true"></span></button>
-        </div>
-        <div class="composer-meta">
-          <p id="send-error" class="form-error" role="alert" hidden></p>
-          <small class="shortcut">Enter — отправить · Shift + Enter — новая строка</small>
-          <small class="counter"><span id="count">0</span> / 500</small>
-        </div>
-      </form>
-      <p class="visually-hidden" id="announcement" role="status"></p>
+      <button id="toggle-account" class="plain" type="button">Создать аккаунт</button>
+      <a id="try-demo" class="plain" href="./?demo" hidden>Открыть демо</a>
     </section>
-
-    <aside class="details" id="details" aria-labelledby="details-title">
-      <div class="details-top"><h2 id="details-title">О чате</h2><button class="icon-button close-info" id="close-info" type="button" aria-label="Закрыть сведения"><span class="icon icon-close" aria-hidden="true"></span></button></div>
-      <div class="details-room">
-        <span class="room-emblem" aria-hidden="true">#</span>
-        <strong>Общий чат</strong>
-        <span>Публичная переписка</span>
-      </div>
-      <div class="participants">
-        <h3>Авторы сообщений <span id="authors-count">0</span></h3>
-        <ul id="authors"></ul>
-      </div>
-      <div class="detail-note" id="mode-note">История обновляется автоматически.</div>
-    </aside>
   </main>
-  <noscript>Для работы чата включите JavaScript в браузере.</noscript>
+
+  <main id="workspace" class="workspace glass" data-view="list" hidden>
+    <aside class="inbox" aria-labelledby="inbox-title">
+      <div class="inbox-head"><h1 id="inbox-title">Чаты</h1><button id="create" class="icon" type="button" aria-label="Новый чат" title="Новый чат">+</button></div>
+      <label class="search"><span class="sr-only">Поиск чатов</span><input id="chat-search" type="search" placeholder="Поиск чатов" autocomplete="off"></label>
+      <nav class="chat-list" aria-label="Чаты">
+        <ul id="rooms"></ul>
+        <p id="no-rooms" class="hint" hidden>Чаты не найдены.</p>
+        <p id="list-error" class="error" role="alert" hidden></p>
+      </nav>
+      <button id="profile" class="profile-button" type="button" aria-label="Мой профиль">
+        <span id="profile-avatar" class="avatar" aria-hidden="true"></span>
+        <span class="truncate"><strong id="profile-name"></strong><small>Профиль</small></span>
+      </button>
+    </aside>
+
+    <section id="conversation" class="conversation" aria-labelledby="room-title">
+      <div id="no-chat" class="placeholder"><p>Выберите чат</p></div>
+      <div id="room" class="room" hidden>
+        <header class="room-head">
+          <button id="back" class="icon back" type="button" aria-label="Назад к списку чатов">‹</button>
+          <div class="truncate"><h2 id="room-title" tabindex="-1"></h2><p id="room-type" class="muted"></p></div>
+          <button id="room-info" class="plain room-info" type="button">О чате</button>
+        </header>
+        <div id="timeline" class="timeline" tabindex="0" aria-label="История сообщений">
+          <p id="loading" class="hint" role="status" hidden>Загружаем сообщения…</p>
+          <div id="history-error" class="error history-error" role="alert" hidden><span id="history-error-text"></span><button id="retry" type="button" class="plain">Повторить</button></div>
+          <button id="older" type="button" class="plain older" hidden>Загрузить предыдущие</button>
+          <p id="empty" class="hint" hidden>Здесь пока нет сообщений.</p>
+          <ol id="messages" class="messages"></ol>
+        </div>
+        <form id="composer" class="composer">
+          <div id="editing" class="editing" hidden><span>Редактирование сообщения</span><button id="cancel-edit" class="plain" type="button">Отмена</button></div>
+          <div class="compose-row">
+            <label class="sr-only" for="message">Сообщение</label>
+            <textarea id="message" rows="1" maxlength="500" placeholder="Сообщение"></textarea>
+            <button type="submit" class="primary" id="send">Отправить</button>
+          </div>
+          <div class="compose-footer"><p id="send-error" class="error" role="alert" hidden></p><span id="count" class="muted">0 / 500</span></div>
+        </form>
+        <p id="announce" class="sr-only" role="status"></p>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="profile-dialog" class="glass" aria-labelledby="profile-title">
+    <div class="dialog-head"><h2 id="profile-title">Профиль</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
+    <form id="profile-form">
+      <div id="avatar-preview" class="avatar avatar-large" aria-hidden="true"></div>
+      <label>Аватар<input id="profile-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <button id="reset-avatar" class="plain" type="button">Убрать аватар</button>
+      <label>Ник<input id="profile-nick" name="name" maxlength="32" required></label>
+      <p class="muted" id="profile-email"></p>
+      <div class="invite-code"><div><strong>Код участника</strong><small>Передайте код тому, кто добавит вас в чат.</small></div><code id="my-code"></code><button id="copy-code" class="plain" type="button">Копировать</button></div>
+      <p id="profile-error" class="error" role="alert" hidden></p>
+      <button class="primary" type="submit">Сохранить</button>
+    </form>
+    <button class="plain logout" id="logout" type="button">Выйти</button>
+  </dialog>
+  <dialog id="title-dialog" class="glass" aria-labelledby="title-heading">
+    <div class="dialog-head"><h2 id="title-heading">Новый чат</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
+    <form id="title-form">
+      <label>Название<input id="title-input" name="title" maxlength="60" required></label>
+      <p id="title-error" class="error" role="alert" hidden></p>
+      <button class="primary" type="submit">Сохранить</button>
+    </form>
+  </dialog>
+  <dialog id="info-dialog" class="glass" aria-labelledby="info-heading">
+    <div class="dialog-head"><h2 id="info-heading">О чате</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
+    <h3 id="info-name"></h3>
+    <button id="rename" class="plain" type="button" hidden>Переименовать</button>
+    <p id="open-chat-note" class="muted" hidden>Общий чат доступен всем участникам.</p>
+    <ul id="members" class="members" aria-label="Участники"></ul>
+    <form id="invite-form" hidden>
+      <label>Код участника<input id="invite-code" name="code" minlength="12" maxlength="12" spellcheck="false" autocomplete="off" required></label>
+      <button class="primary" type="submit">Добавить участника</button>
+    </form>
+    <p id="info-error" class="error" role="alert" hidden></p>
+    <p id="info-status" class="muted" role="status"></p>
+  </dialog>
+  <dialog id="delete-dialog" class="glass" aria-labelledby="delete-title">
+    <div class="dialog-head"><h2 id="delete-title">Удалить сообщение?</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
+    <form id="delete-form"><p id="delete-error" class="error" role="alert" hidden></p><button class="primary" type="submit">Удалить</button></form>
+  </dialog>
+  <noscript>Для работы чата нужен JavaScript.</noscript>
 </body>
 </html>
