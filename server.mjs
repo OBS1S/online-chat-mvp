@@ -9,6 +9,7 @@ import { makeApi } from "./api.mjs";
 const root = dirname(fileURLToPath(import.meta.url));
 const types = Object.freeze({
   "index.html": "text/html; charset=utf-8",
+  "privacy.html": "text/html; charset=utf-8",
   "style.css": "text/css; charset=utf-8",
   "client.js": "text/javascript; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
