@@ -83,6 +83,7 @@ function authMode(register) {
 }
 function showAccount(message = "") {
   state.generation++;
+  state.demo = false;
   state.user = state.chat = state.list = null;
   state.chats = [];
   state.messages.clear();
@@ -192,9 +193,10 @@ function selectChat(chat, focus = false) {
     showHistoryError();
     replace(el("messages"), []);
     el("older").hidden = el("empty").hidden = true;
+    el("older").disabled = false;
     el("loading").hidden = true;
   }
-  el("room").hidden = el("room-info").hidden = state.demo && !chat;
+  el("room").hidden = false;
   el("room-info").hidden = state.demo;
   el("no-chat").hidden = true;
   el("workspace").dataset.view = "chat";
@@ -266,7 +268,8 @@ async function refreshHistory(mode = "") {
   }
   const controller = new AbortController();
   state.history = controller;
-  const before = state.messages.size ? Math.min(...state.messages.keys()) : null;
+  let before = null;
+  for (const id of state.messages.keys()) if (before === null || id < before) before = id;
   if (mode === "initial") el("loading").hidden = false;
   if (mode === "older") el("older").disabled = true;
   try {
@@ -296,8 +299,10 @@ async function refreshHistory(mode = "") {
     else { showHistoryError(error.message); status("Нет связи"); }
   } finally {
     if (state.history === controller) state.history = null;
-    if (!controller.signal.aborted) el("loading").hidden = true;
-    el("older").disabled = false;
+    if (!controller.signal.aborted) {
+      el("loading").hidden = true;
+      el("older").disabled = false;
+    }
   }
 }
 
@@ -376,9 +381,9 @@ el("profile").addEventListener("click", openProfile);
 el("profile-file").addEventListener("change", async () => {
   const file = el("profile-file").files[0];
   const version = ++state.avatarVersion;
-  if (!file) return;
-  errorAt("profile-error");
   const submit = el("profile-form").querySelector('button[type="submit"]');
+  if (!file) { submit.disabled = false; return; }
+  errorAt("profile-error");
   submit.disabled = true;
   try {
     const value = await avatarData(file);
@@ -499,7 +504,9 @@ el("composer").addEventListener("submit", async event => {
     if (state.demo) {
       entry = { id: Date.now(), authorId: state.user.id, author: state.user.name, text, createdAt: new Date().toISOString() };
       state.demoMessages.push(entry);
-      localStorage.setItem("liniya-demo", JSON.stringify(state.demoMessages.filter(item => item.id > 3).slice(-100)));
+      try {
+        localStorage.setItem("liniya-demo", JSON.stringify(state.demoMessages.filter(item => item.id > 3).slice(-100)));
+      } catch { /* The message is still available in the current page. */ }
     } else {
       const resource = "messages/" + (edit ? edit.id + "/" : "");
       entry = (await send(path(chat, resource), edit ? "PATCH" : "POST", { text })).message;
@@ -515,6 +522,11 @@ el("composer").addEventListener("submit", async event => {
     drawMessages(edit ? "" : "end");
     el("announce").textContent = edit ? "Сообщение изменено." : "Сообщение отправлено.";
     if (!state.demo) void refreshChats();
+    else {
+      state.chats[0].lastText = text;
+      state.chats[0].lastAt = entry.createdAt;
+      renderChats();
+    }
   } catch (error) {
     if (state.pending === marker) report("send-error", error);
   } finally {
