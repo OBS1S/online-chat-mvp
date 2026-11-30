@@ -14,4 +14,4 @@ services:
       retries: 12
 volumes:
   chat-data:
-    name: liniya-chat-data
+    name: ${CHAT_DATA_VOLUME:-liniya-chat-data}
