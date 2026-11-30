@@ -1,0 +1,10 @@
+FROM node:24-alpine
+WORKDIR /app
+COPY --chown=node:node package.json server.mjs ./
+COPY --chown=node:node docs ./docs
+RUN mkdir data && chown node:node data
+USER node
+ENV HOST=0.0.0.0 PORT=3000
+EXPOSE 3000
+VOLUME ["/app/data"]
+CMD ["node", "server.mjs"]
