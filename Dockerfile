@@ -1,6 +1,7 @@
 FROM node:24-alpine
 WORKDIR /app
-COPY --chown=node:node package.json server.mjs ./
+COPY --chown=node:node package.json server.mjs api.mjs ./
+COPY --chown=node:node drizzle ./drizzle
 COPY --chown=node:node docs ./docs
 RUN mkdir data && chown node:node data
 USER node
