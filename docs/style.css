@@ -78,6 +78,11 @@ small, time { font-size: .79rem; }
 .auth { min-height: calc(100dvh - var(--top)); display: grid; place-items: center; padding: 18px 18px 54px; }
 .auth-card { width: min(100%, 410px); padding: 31px; border-radius: 23px; animation: appear .28s ease-out both; }
 .auth-card h1 { margin: 0 0 22px; }
+.demo-hint { color: var(--muted); font-size: .88rem; line-height: 1.5; margin-bottom: 16px; }
+.demo-hint code { color: var(--text); white-space: nowrap; }
+.secret-field { display: grid; gap: 6px; }
+.secret-row { display: flex; gap: 6px; }
+.secret-toggle { flex: 0 0 94px; font-size: .8rem; }
 form { display: grid; gap: 14px; }
 .auth-card form { margin-bottom: 10px; }
 .auth-card > a { display: inline-flex; align-items: center; margin-left: 6px; }

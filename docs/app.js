@@ -79,6 +79,7 @@ function authMode(register) {
   el("account-name").disabled = !register;
   el("account-name").required = register;
   el("account-password").autocomplete = register ? "new-password" : "current-password";
+  revealSecret(el("account-password"), false);
   errorAt("account-error");
 }
 function showAccount(message = "") {
@@ -93,6 +94,7 @@ function showAccount(message = "") {
   saveToken(null);
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   el("workspace").hidden = true;
+  el("demo-account").hidden = true;
   el("account").hidden = false;
   el("account-form").reset();
   el("open-account").hidden = true;
@@ -107,6 +109,7 @@ function showWorkspace(user) {
   state.generation++;
   state.user = user;
   el("account").hidden = true;
+  el("demo-account").hidden = true;
   el("workspace").hidden = false;
   el("workspace").dataset.view = "list";
   el("room").hidden = true;
@@ -352,6 +355,18 @@ async function openInfo() {
   try { await updateMembers(chat); } catch (error) { report("info-error", error); }
 }
 
+function revealSecret(input, visible) {
+  const control = document.querySelector('[data-secret="' + input.id + '"]');
+  input.type = visible ? "text" : "password";
+  control.textContent = visible ? "Скрыть" : "Показать";
+  control.setAttribute("aria-pressed", String(visible));
+}
+for (const control of document.querySelectorAll("[data-secret]")) {
+  control.addEventListener("click", () => {
+    const input = el(control.dataset.secret);
+    revealSecret(input, input.type === "password");
+  });
+}
 el("toggle-account").addEventListener("click", () => authMode(!state.register));
 busy(el("account-form"), async () => {
   errorAt("account-error");
@@ -361,6 +376,7 @@ busy(el("account-form"), async () => {
     const result = await send("auth/" + (state.register ? "register/" : "login/"), "POST", data);
     saveToken(result.sessionToken);
     el("account-form").reset();
+    revealSecret(el("account-password"), false);
     showWorkspace(result.user);
   } catch (error) {
     errorAt("account-error", error.message);
@@ -553,19 +569,35 @@ busy(el("delete-form"), async () => {
 });
 
 async function demo() {
-  state.demo = true;
   const response = await fetch("./demo.json");
   if (!response.ok) throw Error("Демо недоступно.");
   const { messages } = await response.json();
   let extra = [];
   try { extra = JSON.parse(localStorage.getItem("liniya-demo") || "[]"); } catch { /* Start with sample messages. */ }
   state.demoMessages = [...messages, ...(Array.isArray(extra) ? extra : [])];
+  state.demo = true;
   showWorkspace({ id: 1, name: "Гость" });
   status("Демо");
   state.chats = [{ id: "general", title: "Общий чат", lastText: state.demoMessages.at(-1)?.text }];
   renderChats();
   if (!mobile.matches) selectChat(state.chats[0]);
 }
+busy(el("demo-form"), async () => {
+  const form = el("demo-form");
+  const values = new FormData(form);
+  errorAt("demo-error");
+  if (String(values.get("login")).trim().toLowerCase() !== "demo" || values.get("key") !== "liniya-demo") {
+    errorAt("demo-error", "Проверьте логин и мастер-ключ.");
+    return;
+  }
+  try {
+    await demo();
+    form.reset();
+    revealSecret(el("demo-key"), false);
+  } catch (error) {
+    errorAt("demo-error", error.message);
+  }
+});
 function refresh() {
   if (!state.user || state.demo || document.hidden) return;
   void refreshChats();
@@ -581,7 +613,8 @@ async function start() {
   }
   el("try-demo").hidden = false;
   if (query.has("demo") || (!hasServer && !query.has("account"))) {
-    try { await demo(); } catch (error) { showAccount(error.message); status("Демо недоступно"); }
+    el("demo-account").hidden = false;
+    status("Демо");
     return;
   }
   try {
