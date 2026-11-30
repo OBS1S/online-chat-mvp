@@ -493,6 +493,7 @@ el("composer").addEventListener("submit", async event => {
   const text = initial.trim();
   if (!chat || !text || state.pending) return;
   const edit = state.edit;
+  const generation = state.generation;
   const marker = {};
   state.pending = marker;
   state.history?.abort();
@@ -512,6 +513,7 @@ el("composer").addEventListener("submit", async event => {
       entry = (await send(path(chat, resource), edit ? "PATCH" : "POST", { text })).message;
     }
     if (state.pending !== marker) {
+      if (state.generation !== generation) return;
       if (!edit && state.drafts.get(chat.id) === initial) state.drafts.delete(chat.id);
       if (state.chat?.id === chat.id) void refreshHistory();
       return;
@@ -573,6 +575,10 @@ setInterval(refresh, 3000);
 document.addEventListener("visibilitychange", refresh);
 async function start() {
   const query = new URLSearchParams(location.search);
+  if (query.get("view") === "about") {
+    location.replace("./about.html");
+    return;
+  }
   el("try-demo").hidden = false;
   if (query.has("demo") || (!hasServer && !query.has("account"))) {
     try { await demo(); } catch (error) { showAccount(error.message); status("Демо недоступно"); }
