@@ -1,2 +1,2 @@
-// HTTPS origin for GitHub Pages. Local Node and Docker use the same origin as the page.
-export const SERVER_URL = "";
+// Public HTTPS origin for the GitHub Pages build.
+export const SERVER_URL = "https://liniya-production.up.railway.app";
