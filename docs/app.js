@@ -5,6 +5,7 @@ const clock = new Intl.DateTimeFormat("ru", { hour: "2-digit", minute: "2-digit"
 const calendar = new Intl.DateTimeFormat("ru", { dateStyle: "long" });
 const mobile = matchMedia("(max-width: 700px)");
 const notesId = id => id.startsWith("notes-");
+const archiveId = "general";
 const demoStorageKey = "liniya-demo-notes";
 const state = {
   user: null, demo: false, register: false, chats: [], chat: null,
@@ -149,7 +150,8 @@ function renderChats() {
 }
 function roomHeading() {
   el("room-title").textContent = state.chat.title;
-  el("room-type").textContent = notesId(state.chat.id) ? "Личные" : state.chat.id === "general" ? "Общие" : "Частный";
+  el("room-type").textContent = notesId(state.chat.id) ? "Личные" : state.chat.id === archiveId ? "Только чтение" : "Частный";
+  el("composer").hidden = state.chat.id === archiveId;
 }
 async function refreshChats(initial = false) {
   if (!state.user || state.demo || state.list) return;
@@ -221,17 +223,23 @@ function messageRow(entry) {
   const time = label("time", clock.format(new Date(entry.createdAt)));
   time.dateTime = entry.createdAt;
   head.append(label("strong", mine ? state.user.name : entry.author), time);
-  article.append(head, label("p", entry.text));
+  article.append(head);
+  if (entry.forwardedFrom) {
+    article.append(label("span", "Переслано от " + entry.forwardedFrom, "forwarded-label"));
+  }
+  article.append(label("p", entry.text));
   if (entry.updatedAt) article.append(label("small", "изменено", "muted"));
-  if (mine && !state.demo) {
+  if (!state.demo) {
     const actions = label("div", "", "message-actions");
-    actions.append(button("Изменить", () => {
+    actions.append(button("Переслать", () => openForward(entry), "plain", "forward:" + entry.id));
+    if (mine && state.chat.id !== archiveId && !entry.forwardedFrom) actions.append(button("Изменить", () => {
       state.edit = entry;
       el("message").value = entry.text;
       errorAt("send-error");
       updateComposer();
       el("message").focus();
-    }, "plain", "edit:" + entry.id), button("Удалить", () => {
+    }, "plain", "edit:" + entry.id));
+    if (mine && state.chat.id !== archiveId) actions.append(button("Удалить", () => {
       el("delete-dialog").dataset.message = entry.id;
       errorAt("delete-error");
       el("delete-dialog").showModal();
@@ -333,6 +341,45 @@ function openTitle(chat) {
   el("title-dialog").showModal();
   el("title-input").focus();
 }
+function openForward(entry) {
+  const dialog = el("forward-dialog");
+  dialog.dataset.source = state.chat.id;
+  dialog.dataset.message = entry.id;
+  const select = el("forward-to");
+  select.replaceChildren(...state.chats.filter(chat => chat.id !== archiveId).map(chat => {
+    const option = label("option", chat.title);
+    option.value = chat.id;
+    return option;
+  }));
+  errorAt("forward-error");
+  dialog.showModal();
+  select.focus();
+}
+busy(el("forward-form"), async () => {
+  const dialog = el("forward-dialog");
+  const generation = state.generation;
+  const destination = state.chats.find(chat => chat.id === el("forward-to").value);
+  if (!destination) return;
+  errorAt("forward-error");
+  try {
+    const { message } = await send(path(destination, "messages/"), "POST", {
+      forward: { chatId: dialog.dataset.source, messageId: Number(dialog.dataset.message) }
+    });
+    if (state.generation !== generation) return;
+    if (dialog.open) dialog.close();
+    selectChat(destination, true);
+    state.history?.abort();
+    state.history = null;
+    el("loading").hidden = true;
+    state.messages.set(message.id, message);
+    drawMessages("end");
+    el("announce").textContent = "Сообщение переслано.";
+    void refreshHistory();
+    void refreshChats();
+  } catch (error) {
+    if (state.generation === generation) report("forward-error", error);
+  }
+});
 async function updateMembers(chat) {
   if (chat.id === "general" || notesId(chat.id)) return;
   const { members } = await api(path(chat, "members/"));

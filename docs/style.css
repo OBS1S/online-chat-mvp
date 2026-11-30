@@ -32,7 +32,7 @@ body::before {
   pointer-events: none;
 }
 a { color: inherit; }
-button, input, textarea { font: inherit; }
+button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 button:disabled { cursor: default; opacity: .63; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 3px; }
@@ -90,10 +90,11 @@ form { display: grid; gap: 14px; }
 .auth-links a { min-height: 36px; display: inline-flex; align-items: center; }
 .auth-card p + p { margin-top: 12px; }
 label { display: grid; gap: 6px; font-size: .9rem; }
-input, textarea {
+input, select, textarea {
   width: 100%; min-width: 0; min-height: 44px; padding: 9px 11px; border-radius: 10px;
   background: #11121570; color: var(--text); border: 1px solid #ffffff26;
 }
+select option { background: #232428; }
 input::placeholder, textarea::placeholder { color: #a7a9b0; }
 input[type="file"] { font-size: .85rem; }
 input::file-selector-button { border: 0; border-radius: 5px; background: #e3e4e9; color: #161719; padding: 4px 8px; margin-right: 6px; }
@@ -165,7 +166,8 @@ textarea { resize: none; line-height: 22px; }
 .message article p { white-space: pre-wrap; overflow-wrap: anywhere; font-size: .98rem; line-height: 1.45; }
 .message-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin-bottom: 4px; overflow-wrap: anywhere; }
 .message-head strong { font-size: .81rem; }
-.message-actions { display: flex; gap: 6px; margin: 0 -7px -6px; }
+.forwarded-label { font-size: .79rem; }
+.message-actions { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 -7px -6px; }
 .message-actions button { min-height: 35px; font-size: .75rem; color: #d3d5da; padding: 3px 7px; }
 .older { display: block; margin: 0 auto 10px; }
 .history-error .plain { margin-left: 5px; }
