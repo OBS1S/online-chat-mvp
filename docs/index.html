@@ -23,13 +23,39 @@
       <form id="account-form">
         <label id="nickname-field" hidden>Ник<input id="account-name" name="name" maxlength="32" autocomplete="nickname" disabled></label>
         <label>Эл. почта<input id="account-email" name="email" type="email" autocomplete="email" maxlength="120" required></label>
-        <label>Пароль<input id="account-password" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
+        <div class="secret-field">
+          <label for="account-password">Пароль</label>
+          <div class="secret-row">
+            <input id="account-password" name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required>
+            <button type="button" class="plain secret-toggle" data-secret="account-password" aria-controls="account-password" aria-label="Показать пароль" aria-pressed="false">Показать</button>
+          </div>
+        </div>
         <p class="error" id="account-error" role="alert" hidden></p>
         <button id="account-submit" class="primary" type="submit">Войти</button>
       </form>
       <button id="toggle-account" class="plain" type="button">Создать аккаунт</button>
       <a id="try-demo" class="plain" href="./?demo" hidden>Открыть демо</a>
       <footer class="auth-links"><a href="./about.html">О проекте</a><a href="./privacy.html">Данные аккаунта</a></footer>
+    </section>
+  </main>
+
+  <main id="demo-account" class="auth" hidden>
+    <section class="glass auth-card" aria-labelledby="demo-title">
+      <h1 id="demo-title">Вход в демо</h1>
+      <p class="demo-hint">Логин <code>demo</code> · Мастер-ключ <code>liniya-demo</code></p>
+      <form id="demo-form">
+        <label>Логин<input name="login" maxlength="32" autocomplete="off" spellcheck="false" required></label>
+        <div class="secret-field">
+          <label for="demo-key">Мастер-ключ</label>
+          <div class="secret-row">
+            <input id="demo-key" name="key" type="password" maxlength="64" autocomplete="off" required>
+            <button type="button" class="plain secret-toggle" data-secret="demo-key" aria-controls="demo-key" aria-label="Показать мастер-ключ" aria-pressed="false">Показать</button>
+          </div>
+        </div>
+        <p id="demo-error" class="error" role="alert" hidden></p>
+        <button class="primary" type="submit">Войти в демо</button>
+      </form>
+      <footer class="auth-links"><a href="./?account">К обычному входу</a></footer>
     </section>
   </main>
 
