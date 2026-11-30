@@ -4,11 +4,11 @@ const week = 7 * 86400;
 const avatarLimit = 72 * 1024;
 const requestLimit = 100 * 1024;
 const fields = "id, name, avatar";
-const entryFields = "m.id, m.text, m.created_at AS createdAt, m.updated_at AS updatedAt, u.id AS authorId, u.name AS author";
+const entryFields = "m.id, m.text, m.created_at AS createdAt, m.updated_at AS updatedAt, u.id AS authorId, u.name AS author, m.forwarded_from AS forwardedFrom";
 const digest = value => createHash("sha256").update(value).digest("hex");
 const random = length => randomBytes(length).toString("hex");
 const clean = value => typeof value === "string" ? value.trim() : "";
-const homeChat = user => user.personalMode ? "notes-" + user.id : "general";
+const homeChat = user => "notes-" + user.id;
 const isNotes = chatId => chatId.startsWith("notes-");
 
 class HttpError extends Error {
@@ -190,18 +190,20 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
   }
 
   async function ensureNotes(user) {
-    if (!user.personalMode) return;
     await run(`
       INSERT INTO chats (id, title, owner_id, created_at) VALUES (?, 'Заметки', ?, ?)
       ON CONFLICT(id) DO NOTHING`, homeChat(user), user.id, new Date().toISOString());
   }
 
   async function requireChat(chatId, user) {
+    if ((isNotes(chatId) && chatId !== homeChat(user)) || (chatId === "general" && user.personalMode)) {
+      throw new HttpError(404, "Чат не найден.");
+    }
     const chat = await one(`
       SELECT id, title, owner_id AS ownerId FROM chats
-      WHERE id = ? AND (id = ? OR (id <> 'general' AND EXISTS (
+      WHERE id = ? AND (id = ? OR id = 'general' OR EXISTS (
         SELECT 1 FROM chat_members WHERE chat_id = chats.id AND user_id = ?
-      )))`, chatId, homeChat(user), user.id);
+      ))`, chatId, homeChat(user), user.id);
     if (!chat) throw new HttpError(404, "Чат не найден.");
     return chat;
   }
@@ -212,10 +214,11 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
       FROM chats c LEFT JOIN messages m ON m.id = (
         SELECT id FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1
       )
-      WHERE c.id = ? OR (c.id <> 'general' AND EXISTS (
+      WHERE c.id = ? OR (c.id = 'general' AND ? = 0)
+        OR (c.id <> 'general' AND c.id NOT LIKE 'notes-%' AND EXISTS (
         SELECT 1 FROM chat_members WHERE chat_id = c.id AND user_id = ?
       ))
-      ORDER BY (c.id = ?) DESC, COALESCE(m.created_at, c.created_at) DESC, c.id`, homeChat(user), user.id, homeChat(user));
+      ORDER BY (c.id = ?) DESC, COALESCE(m.created_at, c.created_at) DESC, c.id`, homeChat(user), user.personalMode, user.id, homeChat(user));
   }
 
   async function createChat(request, userId) {
@@ -260,15 +263,32 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
   }
 
   async function saveMessage(request, chatId, user) {
-    const text = messageText((await readJson(request)).text);
+    const data = await readJson(request);
+    let text;
+    let forwardedFrom = null;
+    if (data.forward !== undefined) {
+      const { chatId: sourceId, messageId } = data.forward ?? {};
+      if (typeof sourceId !== "string" || !/^[a-z0-9-]+$/.test(sourceId) || !Number.isSafeInteger(messageId) || messageId < 1) {
+        throw new HttpError(400, "Укажите сообщение для пересылки.");
+      }
+      await requireChat(sourceId, user);
+      const source = await one(`
+        SELECT m.text, m.forwarded_from AS forwardedFrom, u.name AS author
+        FROM messages m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ? AND m.id = ?`, sourceId, messageId);
+      if (!source) throw new HttpError(404, "Сообщение для пересылки не найдено.");
+      text = source.text;
+      forwardedFrom = source.forwardedFrom ?? source.author;
+    } else {
+      text = messageText(data.text);
+    }
     const createdAt = new Date().toISOString();
-    const row = await one("INSERT INTO messages (chat_id, user_id, text, created_at) VALUES (?, ?, ?, ?) RETURNING id",
-      chatId, user.id, text, createdAt);
-    return { id: row.id, text, createdAt, updatedAt: null, authorId: user.id, author: user.name };
+    const row = await one("INSERT INTO messages (chat_id, user_id, text, created_at, forwarded_from) VALUES (?, ?, ?, ?, ?) RETURNING id",
+      chatId, user.id, text, createdAt, forwardedFrom);
+    return { id: row.id, text, createdAt, updatedAt: null, authorId: user.id, author: user.name, forwardedFrom };
   }
 
   async function changeMessage(request, chatId, user, id) {
-    const current = await one("SELECT user_id AS owner FROM messages WHERE id = ? AND chat_id = ?", id, chatId);
+    const current = await one("SELECT user_id AS owner, forwarded_from AS forwardedFrom FROM messages WHERE id = ? AND chat_id = ?", id, chatId);
     if (!current) throw new HttpError(404, "Сообщение не найдено.");
     if (current.owner !== user.id) throw new HttpError(403, "Можно изменить только своё сообщение.");
     if (request.method === "DELETE") {
@@ -276,6 +296,7 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
       if (!result.meta.changes) throw new HttpError(404, "Сообщение не найдено.");
       return { ok: true };
     }
+    if (current.forwardedFrom !== null) throw new HttpError(403, "Текст пересланного сообщения нельзя изменить.");
     const text = messageText((await readJson(request)).text);
     const updatedAt = new Date().toISOString();
     const row = await one("UPDATE messages SET text = ?, updated_at = ? WHERE id = ? AND chat_id = ? RETURNING created_at AS createdAt",
@@ -357,6 +378,9 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
         }
         if (resource === "messages") {
           if (id === undefined && method === "GET") return reply(200, await readHistory(url, chatId));
+          if (chatId === "general" && ["POST", "PATCH", "DELETE"].includes(method)) {
+            throw new HttpError(403, "Архив доступен только для чтения.");
+          }
           if (id === undefined && method === "POST") return reply(201, { message: await saveMessage(request, chatId, user) });
           if (id !== undefined && ["PATCH", "DELETE"].includes(method)) {
             return reply(200, await changeMessage(request, chatId, user, cursor(id)));

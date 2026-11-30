@@ -129,7 +129,7 @@
     <div class="dialog-head"><h2 id="info-heading">О чате</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
     <h3 id="info-name"></h3>
     <button id="rename" class="plain" type="button" hidden>Переименовать</button>
-    <p id="open-chat-note" class="muted" hidden>Эти заметки видны участникам с прежними аккаунтами.</p>
+    <p id="open-chat-note" class="muted" hidden>Прежняя общая переписка доступна только для чтения.</p>
     <p id="personal-notes-note" class="muted" hidden>Эти заметки видны только вам.</p>
     <ul id="members" class="members" aria-label="Участники"></ul>
     <form id="invite-form" hidden>
@@ -142,6 +142,16 @@
   <dialog id="delete-dialog" class="glass" aria-labelledby="delete-title">
     <div class="dialog-head"><h2 id="delete-title">Удалить сообщение?</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
     <form id="delete-form"><p id="delete-error" class="error" role="alert" hidden></p><button class="primary" type="submit">Удалить</button></form>
+  </dialog>
+  <dialog id="forward-dialog" class="glass" aria-labelledby="forward-title">
+    <div class="dialog-head"><h2 id="forward-title">Переслать сообщение</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
+    <form id="forward-form">
+      <label for="forward-to">Куда переслать</label>
+      <select id="forward-to" name="destination" required></select>
+      <p class="muted">Получатели увидят текст сообщения и имя его автора.</p>
+      <p id="forward-error" class="error" role="alert" hidden></p>
+      <button class="primary" type="submit">Переслать</button>
+    </form>
   </dialog>
   <noscript>Для работы чата нужен JavaScript.</noscript>
 </body>

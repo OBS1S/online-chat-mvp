@@ -170,12 +170,28 @@ test("Existing chat features remain available and new accounts cannot invite par
     const message = posted.result.message;
     assert.equal(message.author, "Боб");
     const address = route + "messages/" + message.id + "/";
+    const forward = { forward: { chatId: id, messageId: message.id } };
+    const rejectedSource = await call(host, "/api/messages/", { cookie: outsider.cookie, body: forward });
+    assert.equal(rejectedSource.status, 404);
+    const notes = (await call(host, "/api/chats/", { cookie: alice.cookie })).result.chats[0];
+    assert.equal(notes.title, "Заметки");
+    const notesPath = "/api/chats/" + notes.id + "/messages/";
+    assert.equal((await call(host, notesPath, { cookie: bob.cookie, body: forward })).status, 404);
+    const copied = await call(host, "/api/messages/", { cookie: alice.cookie, body: { ...forward, text: "Подмена" } });
+    assert.equal(copied.status, 201);
+    assert.equal(copied.result.message.forwardedFrom, "Боб");
+    assert.equal(copied.result.message.author, "Alice");
+    assert.equal(copied.result.message.text, "Первый ответ");
+    assert.equal((await call(host, notesPath + copied.result.message.id + "/", {
+      cookie: alice.cookie, method: "PATCH", body: { text: "Подмена" }
+    })).status, 403);
     assert.equal((await call(host, address, { cookie: alice.cookie, method: "DELETE" })).status, 403);
     assert.equal((await call(host, address, { cookie: outsider.cookie, method: "DELETE" })).status, 404);
     const edited = await call(host, address, { cookie: bob.cookie, method: "PATCH", body: { text: "Исправленный ответ" } });
     assert.ok(edited.result.message.updatedAt);
     assert.equal((await call(host, route + "messages/", { cookie: alice.cookie })).result.messages[0].text, "Исправленный ответ");
-    assert.equal((await call(host, "/api/messages/", { cookie: alice.cookie })).result.messages.length, 0);
+    const savedNotes = (await call(host, "/api/messages/", { cookie: alice.cookie })).result.messages;
+    assert.deepEqual(savedNotes.map(entry => [entry.text, entry.forwardedFrom]), [["Первый ответ", "Боб"]]);
     assert.equal((await call(host, address, { cookie: bob.cookie, method: "DELETE" })).status, 200);
     assert.equal((await call(host, route + "messages/", { cookie: alice.cookie })).result.messages.length, 0);
     const next = await call(host, route + "messages/", { cookie: alice.cookie, body: { text: "Следующее сообщение" } });
@@ -208,8 +224,12 @@ test("An existing account and its conversation survive the database migration", 
     assert.equal(login.status, 200);
     assert.match(login.result.user.inviteCode, /^[0-9a-f]{12}$/);
     const cookie = login.headers.get("set-cookie").split(";")[0];
-    assert.equal((await call(host, "/api/chats/", { cookie })).result.chats[0].title, "Заметки");
-    const history = await call(host, "/api/messages/", { cookie });
+    const { chats } = (await call(host, "/api/chats/", { cookie })).result;
+    assert.equal(chats[0].title, "Заметки");
+    assert.equal(chats[1].title, "Архив общего чата");
+    assert.deepEqual((await call(host, "/api/messages/", { cookie })).result.messages, []);
+    assert.equal((await call(host, "/api/chats/general/messages/", { cookie, body: { text: "Новая запись" } })).status, 403);
+    const history = await call(host, "/api/chats/general/messages/", { cookie });
     assert.deepEqual(history.result.messages.map(row => [row.id, row.text]), [[7, "Старое сообщение"]]);
   } finally {
     if (host) await host.stop();
