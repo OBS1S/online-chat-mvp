@@ -8,6 +8,8 @@ const entryFields = "m.id, m.text, m.created_at AS createdAt, m.updated_at AS up
 const digest = value => createHash("sha256").update(value).digest("hex");
 const random = length => randomBytes(length).toString("hex");
 const clean = value => typeof value === "string" ? value.trim() : "";
+const homeChat = user => user.personalMode ? "notes-" + user.id : "general";
+const isNotes = chatId => chatId.startsWith("notes-");
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -142,15 +144,17 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
   }
 
   async function getMe(id) {
-    let user = await one("SELECT " + fields + ", email, invite_code AS inviteCode FROM users WHERE id = ?", id);
-    if (!user.inviteCode) {
+    const sql = "SELECT " + fields + ", email, invite_code AS inviteCode, personal_mode AS personalMode FROM users WHERE id = ?";
+    let user = await one(sql, id);
+    if (!user.personalMode && !user.inviteCode) {
       await run("UPDATE users SET invite_code = ? WHERE id = ? AND invite_code IS NULL", random(6), id);
-      user = await one("SELECT " + fields + ", email, invite_code AS inviteCode FROM users WHERE id = ?", id);
+      user = await one(sql, id);
     }
-    return user;
+    return { ...user, canInvite: !user.personalMode };
   }
 
   async function startSession(user, reply, crossOrigin, status, secure) {
+    await ensureNotes(user);
     const token = random(32);
     const now = Date.now();
     await db.batch([
@@ -174,9 +178,9 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
       const name = nickname(data.name);
       const hash = await hashPassword(password);
       const account = await one(`
-        INSERT INTO users (email, name, password_hash, created_at, invite_code)
-        VALUES (?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING RETURNING id`,
-        email, name, hash, new Date().toISOString(), random(6));
+        INSERT INTO users (email, name, password_hash, created_at, personal_mode)
+        VALUES (?, ?, ?, ?, 1) ON CONFLICT(email) DO NOTHING RETURNING id`,
+        email, name, hash, new Date().toISOString());
       if (!account) throw new HttpError(409, "Аккаунт с такой почтой уже существует.");
       return startSession(await getMe(account.id), reply, crossOrigin, 201, secure);
     }
@@ -185,26 +189,33 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
     return startSession(await getMe(account.id), reply, crossOrigin, 200, secure);
   }
 
-  async function requireChat(chatId, userId) {
+  async function ensureNotes(user) {
+    if (!user.personalMode) return;
+    await run(`
+      INSERT INTO chats (id, title, owner_id, created_at) VALUES (?, 'Заметки', ?, ?)
+      ON CONFLICT(id) DO NOTHING`, homeChat(user), user.id, new Date().toISOString());
+  }
+
+  async function requireChat(chatId, user) {
     const chat = await one(`
       SELECT id, title, owner_id AS ownerId FROM chats
-      WHERE id = ? AND (id = 'general' OR EXISTS (
+      WHERE id = ? AND (id = ? OR (id <> 'general' AND EXISTS (
         SELECT 1 FROM chat_members WHERE chat_id = chats.id AND user_id = ?
-      ))`, chatId, userId);
+      )))`, chatId, homeChat(user), user.id);
     if (!chat) throw new HttpError(404, "Чат не найден.");
     return chat;
   }
 
-  async function listChats(userId) {
+  async function listChats(user) {
     return all(`
       SELECT c.id, c.title, c.owner_id AS ownerId, m.text AS lastText, m.created_at AS lastAt
       FROM chats c LEFT JOIN messages m ON m.id = (
         SELECT id FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1
       )
-      WHERE c.id = 'general' OR EXISTS (
+      WHERE c.id = ? OR (c.id <> 'general' AND EXISTS (
         SELECT 1 FROM chat_members WHERE chat_id = c.id AND user_id = ?
-      )
-      ORDER BY COALESCE(m.created_at, c.created_at) DESC, c.id`, userId);
+      ))
+      ORDER BY (c.id = ?) DESC, COALESCE(m.created_at, c.created_at) DESC, c.id`, homeChat(user), user.id, homeChat(user));
   }
 
   async function createChat(request, userId) {
@@ -218,7 +229,7 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
   }
 
   async function listMembers(chatId) {
-    if (chatId === "general") return [];
+    if (chatId === "general" || isNotes(chatId)) return [];
     return all(`
       SELECT u.id, u.name, u.avatar FROM chat_members cm JOIN users u ON cm.user_id = u.id
       WHERE cm.chat_id = ? ORDER BY u.name COLLATE NOCASE, u.id`, chatId);
@@ -229,7 +240,7 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
     if (!/^[a-f0-9]{12}$/.test(code)) throw new HttpError(400, "Введите 12 символов кода из профиля участника.");
     const result = await one(`
       INSERT INTO chat_members (chat_id, user_id)
-      SELECT ?, id FROM users WHERE invite_code = ?
+      SELECT ?, id FROM users WHERE invite_code = ? AND personal_mode = 0
       ON CONFLICT(chat_id, user_id) DO UPDATE SET user_id = excluded.user_id RETURNING user_id`, chatId, code);
     if (!result) throw new HttpError(404, "Участник с таким кодом не найден.");
     return one("SELECT " + fields + " FROM users WHERE id = ?", result.user_id);
@@ -309,7 +320,7 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
         throw new HttpError(404, "Маршрут API не найден.");
       }
       const user = token && await one(`
-        SELECT u.id, u.name FROM sessions s JOIN users u ON u.id = s.user_id
+        SELECT u.id, u.name, u.personal_mode AS personalMode FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ? AND s.expires_at > ?`, digest(token), Date.now());
       if (!user) throw new HttpError(401, "Войдите в чат, чтобы продолжить.");
       if (method === "GET" && ["/api/auth/me", "/api/profile"].includes(route)) {
@@ -323,20 +334,22 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
         return reply(200, { user: await getMe(user.id) });
       }
       if (route === "/api/chats") {
-        if (method === "GET") return reply(200, { chats: await listChats(user.id) });
+        if (method === "GET") return reply(200, { chats: await listChats(user) });
         if (method === "POST") return reply(201, { chat: await createChat(request, user.id) });
       }
       if (chatRoute || route === "/api/messages") {
-        const [, chatId, resource, id] = chatRoute ?? ["", "general", "messages"];
-        const chat = await requireChat(chatId, user.id);
+        const [, chatId, resource, id] = chatRoute ?? ["", homeChat(user), "messages"];
+        const chat = await requireChat(chatId, user);
         if (method === "GET" && resource === "members" && id === undefined) {
           return reply(200, { members: await listMembers(chatId) });
         }
         if (method === "POST" && resource === "members" && id === undefined) {
+          if (user.personalMode || isNotes(chatId)) throw new HttpError(403, "В этом чате нельзя добавлять участников.");
           if (chat.ownerId !== user.id) throw new HttpError(403, "Добавлять участников может владелец чата.");
           return reply(201, { member: await addMember(request, chatId) });
         }
         if (method === "PATCH" && !resource) {
+          if (isNotes(chatId)) throw new HttpError(403, "Название личных заметок нельзя изменить.");
           if (chat.ownerId !== user.id) throw new HttpError(403, "Переименовывать чат может его владелец.");
           const title = chatTitle((await readJson(request)).title);
           await run("UPDATE chats SET title = ? WHERE id = ?", title, chatId);

@@ -15,7 +15,6 @@ const types = Object.freeze({
   "client.js": "text/javascript; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
   "config.js": "text/javascript; charset=utf-8",
-  "demo.json": "application/json; charset=utf-8",
   "manifest.webmanifest": "application/manifest+json",
   "favicon.png": "image/png"
 });

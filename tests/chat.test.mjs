@@ -32,7 +32,7 @@ async function call(host, route, { body, cookie, origin, token, method } = {}) {
   return { status: response.status, headers: response.headers, result: await response.json() };
 }
 
-test("Accounts, validation, shared history and persistence across a restart", async () => {
+test("New accounts start with isolated notes that persist across a restart", async () => {
   const directory = await mkdtemp(join(tmpdir(), "line-chat-"));
   const databasePath = join(directory, "test.sqlite");
   let host = await start({ databasePath });
@@ -43,12 +43,20 @@ test("Accounts, validation, shared history and persistence across a restart", as
     const body = { name: "Александр", email: "first@example.test", password: "example-2026" };
     const register = await call(host, "/api/auth/register/", { body });
     assert.equal(register.status, 201);
+    assert.equal(register.result.user.canInvite, false);
+    assert.equal(register.result.user.inviteCode, null);
     assert.match(register.headers.get("set-cookie"), /HttpOnly; SameSite=Lax/);
     const a = register.headers.get("set-cookie").split(";")[0];
     assert.equal((await call(host, "/api/auth/register/", { body })).status, 409);
     assert.equal((await call(host, "/api/auth/login/", { body: { ...body, password: "incorrect" } })).status, 401);
     const second = await call(host, "/api/auth/register/", { body: { ...body, name: "Виктория", email: "second@example.test" } });
     const b = second.headers.get("set-cookie").split(";")[0];
+    const [{ id: notesId, title }] = (await call(host, "/api/chats/", { cookie: a })).result.chats;
+    assert.equal(title, "Заметки");
+    assert.deepEqual((await call(host, "/api/messages/", { cookie: a })).result.messages, []);
+    assert.equal((await call(host, "/api/chats/general/messages/", { cookie: a })).status, 404);
+    assert.equal((await call(host, "/api/chats/" + notesId + "/messages/", { cookie: b })).status, 404);
+    assert.equal((await call(host, "/api/chats/" + notesId + "/members/", { cookie: a, body: { code: "0123456789ab" } })).status, 403);
 
     for (const text of [" ", "ж".repeat(501)]) {
       assert.equal((await call(host, "/api/messages/", { cookie: a, body: { text } })).status, 400);
@@ -59,13 +67,13 @@ test("Accounts, validation, shared history and persistence across a restart", as
     assert.equal(first.result.message.text, "Первое сообщение");
     assert.ok(Date.parse(first.result.message.createdAt));
     await call(host, "/api/messages/", { cookie: b, body: { text: "Ответ" } });
-    const { result } = await call(host, "/api/messages/?after=" + first.result.message.id, { cookie: a });
-    assert.deepEqual(result.messages.map(message => message.text), ["Ответ"]);
+    const { result } = await call(host, "/api/messages/?after=0", { cookie: a });
+    assert.deepEqual(result.messages.map(message => message.text), ["Первое сообщение"]);
 
     await host.stop();
     host = await start({ databasePath });
     const history = await call(host, "/api/messages/", { cookie: b });
-    assert.deepEqual(history.result.messages.map(message => message.text), ["Первое сообщение", "Ответ"]);
+    assert.deepEqual(history.result.messages.map(message => message.text), ["Ответ"]);
     assert.equal((await call(host, "/api/auth/logout/", { cookie: a, body: {} })).status, 200);
     assert.equal((await call(host, "/api/messages/", { cookie: a })).status, 401);
   } finally {
@@ -96,20 +104,34 @@ test("The configured website can use a separate HTTPS API origin", async () => {
   }
 });
 
-test("Private chat membership, profile data and message ownership", async () => {
-  const host = await start({ databasePath: ":memory:" });
+test("Existing chat features remain available and new accounts cannot invite participants", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "line-chat-members-"));
+  const databasePath = join(dir, "test.sqlite");
+  const host = await start({ databasePath });
   try {
-    async function register(name) {
+    async function register(name, existing = true) {
       const email = name.toLowerCase() + "@example.test";
       const response = await call(host, "/api/auth/register/", { body: { name, email, password: "example-2026" } });
       assert.equal(response.status, 201);
-      return { cookie: response.headers.get("set-cookie").split(";")[0], ...response.result.user };
+      const cookie = response.headers.get("set-cookie").split(";")[0];
+      if (existing) {
+        const fixture = new DatabaseSync(databasePath);
+        fixture.prepare("UPDATE users SET personal_mode = 0 WHERE id = ?").run(response.result.user.id);
+        fixture.close();
+      }
+      return { cookie, ...(await call(host, "/api/profile/", { cookie })).result.user };
     }
 
     const alice = await register("Alice");
     const bob = await register("Bob");
     const outsider = await register("Eve");
     assert.match(bob.inviteCode, /^[0-9a-f]{12}$/);
+    const newcomer = await register("Newcomer", false);
+    const solo = await call(host, "/api/chats/", { cookie: newcomer.cookie, body: { title: "Личный список" } });
+    assert.equal(solo.status, 201);
+    assert.equal((await call(host, "/api/chats/" + solo.result.chat.id + "/members/", {
+      cookie: newcomer.cookie, body: { code: bob.inviteCode }
+    })).status, 403);
     const created = await call(host, "/api/chats/", { cookie: alice.cookie, body: { title: " Группа " } });
     assert.equal(created.status, 201);
     const { id, title } = created.result.chat;
@@ -160,6 +182,7 @@ test("Private chat membership, profile data and message ownership", async () => 
     assert.ok(next.result.message.id > message.id);
   } finally {
     await host.stop();
+    await rm(dir, { recursive: true, force: true });
   }
 });
 
@@ -185,6 +208,7 @@ test("An existing account and its conversation survive the database migration", 
     assert.equal(login.status, 200);
     assert.match(login.result.user.inviteCode, /^[0-9a-f]{12}$/);
     const cookie = login.headers.get("set-cookie").split(";")[0];
+    assert.equal((await call(host, "/api/chats/", { cookie })).result.chats[0].title, "Заметки");
     const history = await call(host, "/api/messages/", { cookie });
     assert.deepEqual(history.result.messages.map(row => [row.id, row.text]), [[7, "Старое сообщение"]]);
   } finally {

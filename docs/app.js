@@ -4,6 +4,8 @@ const el = id => document.getElementById(id);
 const clock = new Intl.DateTimeFormat("ru", { hour: "2-digit", minute: "2-digit" });
 const calendar = new Intl.DateTimeFormat("ru", { dateStyle: "long" });
 const mobile = matchMedia("(max-width: 700px)");
+const notesId = id => id.startsWith("notes-");
+const demoStorageKey = "liniya-demo-notes";
 const state = {
   user: null, demo: false, register: false, chats: [], chat: null,
   messages: new Map(), drafts: new Map(), edit: null, pending: null,
@@ -147,7 +149,7 @@ function renderChats() {
 }
 function roomHeading() {
   el("room-title").textContent = state.chat.title;
-  el("room-type").textContent = state.chat.id === "general" ? "Общий" : "Частный";
+  el("room-type").textContent = notesId(state.chat.id) ? "Личные" : state.chat.id === "general" ? "Общие" : "Частный";
 }
 async function refreshChats(initial = false) {
   if (!state.user || state.demo || state.list) return;
@@ -310,11 +312,12 @@ async function refreshHistory(mode = "") {
 }
 
 function openProfile() {
-  const { name, email, inviteCode } = state.user;
+  const { name, email, inviteCode, canInvite } = state.user;
   el("profile-form").reset();
   el("profile-nick").value = name;
   el("profile-email").textContent = email;
-  el("my-code").textContent = inviteCode;
+  el("my-code").textContent = inviteCode ?? "";
+  el("invite-code-box").hidden = !canInvite;
   el("copy-code").textContent = "Копировать";
   el("avatar-preview").dataset.changed = "";
   picture(el("avatar-preview"), state.user);
@@ -331,7 +334,7 @@ function openTitle(chat) {
   el("title-input").focus();
 }
 async function updateMembers(chat) {
-  if (chat.id === "general") return;
+  if (chat.id === "general" || notesId(chat.id)) return;
   const { members } = await api(path(chat, "members/"));
   if (state.chat?.id !== chat.id || !el("info-dialog").open) return;
   el("members").replaceChildren(...members.map(user => {
@@ -345,8 +348,10 @@ async function openInfo() {
   const chat = state.chat;
   const owner = chat.ownerId === state.user.id;
   el("info-name").textContent = chat.title;
-  el("rename").hidden = el("invite-form").hidden = !owner;
+  el("rename").hidden = !owner || notesId(chat.id);
+  el("invite-form").hidden = !owner || !state.user.canInvite || notesId(chat.id);
   el("open-chat-note").hidden = chat.id !== "general";
+  el("personal-notes-note").hidden = !notesId(chat.id);
   el("invite-form").reset();
   el("info-status").textContent = "";
   el("members").replaceChildren();
@@ -522,7 +527,7 @@ el("composer").addEventListener("submit", async event => {
       entry = { id: Date.now(), authorId: state.user.id, author: state.user.name, text, createdAt: new Date().toISOString() };
       state.demoMessages.push(entry);
       try {
-        localStorage.setItem("liniya-demo", JSON.stringify(state.demoMessages.filter(item => item.id > 3).slice(-100)));
+        localStorage.setItem(demoStorageKey, JSON.stringify(state.demoMessages.slice(-100)));
       } catch { /* The message is still available in the current page. */ }
     } else {
       const resource = "messages/" + (edit ? edit.id + "/" : "");
@@ -568,17 +573,14 @@ busy(el("delete-form"), async () => {
   } catch (error) { report("delete-error", error); }
 });
 
-async function demo() {
-  const response = await fetch("./demo.json");
-  if (!response.ok) throw Error("Демо недоступно.");
-  const { messages } = await response.json();
+function demo() {
   let extra = [];
-  try { extra = JSON.parse(localStorage.getItem("liniya-demo") || "[]"); } catch { /* Start with sample messages. */ }
-  state.demoMessages = [...messages, ...(Array.isArray(extra) ? extra : [])];
+  try { extra = JSON.parse(localStorage.getItem(demoStorageKey) || "[]"); } catch { /* Start with an empty list. */ }
+  state.demoMessages = Array.isArray(extra) ? extra : [];
   state.demo = true;
   showWorkspace({ id: 1, name: "Гость" });
   status("Демо");
-  state.chats = [{ id: "general", title: "Общий чат", lastText: state.demoMessages.at(-1)?.text }];
+  state.chats = [{ id: "notes-demo", title: "Заметки", lastText: state.demoMessages.at(-1)?.text }];
   renderChats();
   if (!mobile.matches) selectChat(state.chats[0]);
 }
@@ -591,7 +593,7 @@ busy(el("demo-form"), async () => {
     return;
   }
   try {
-    await demo();
+    demo();
     form.reset();
     revealSecret(el("demo-key"), false);
   } catch (error) {

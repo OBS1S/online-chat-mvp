@@ -111,7 +111,7 @@
       <button id="reset-avatar" class="plain" type="button">Убрать аватар</button>
       <label>Ник<input id="profile-nick" name="name" maxlength="32" required></label>
       <p class="muted" id="profile-email"></p>
-      <div class="invite-code"><div><strong>Код участника</strong><small>Передайте код тому, кто добавит вас в чат.</small></div><code id="my-code"></code><button id="copy-code" class="plain" type="button">Копировать</button></div>
+      <div class="invite-code" id="invite-code-box" hidden><div><strong>Код участника</strong><small>Передайте код тому, кто добавит вас в чат.</small></div><code id="my-code"></code><button id="copy-code" class="plain" type="button">Копировать</button></div>
       <p id="profile-error" class="error" role="alert" hidden></p>
       <button class="primary" type="submit">Сохранить</button>
     </form>
@@ -129,7 +129,8 @@
     <div class="dialog-head"><h2 id="info-heading">О чате</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
     <h3 id="info-name"></h3>
     <button id="rename" class="plain" type="button" hidden>Переименовать</button>
-    <p id="open-chat-note" class="muted" hidden>Общий чат доступен всем участникам.</p>
+    <p id="open-chat-note" class="muted" hidden>Эти заметки видны участникам с прежними аккаунтами.</p>
+    <p id="personal-notes-note" class="muted" hidden>Эти заметки видны только вам.</p>
     <ul id="members" class="members" aria-label="Участники"></ul>
     <form id="invite-form" hidden>
       <label>Код участника<input id="invite-code" name="code" minlength="12" maxlength="12" spellcheck="false" autocomplete="off" required></label>
