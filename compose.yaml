@@ -1,9 +1,17 @@
+name: liniya-chat
 services:
   chat:
+    container_name: liniya-chat
     build: .
     ports:
-      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:${CHAT_PORT:-3000}:3000"
     volumes:
       - chat-data:/app/data
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
 volumes:
-  chat-data: {}
+  chat-data:
+    name: liniya-chat-data
