@@ -5,7 +5,6 @@ const clock = new Intl.DateTimeFormat("ru", { hour: "2-digit", minute: "2-digit"
 const calendar = new Intl.DateTimeFormat("ru", { dateStyle: "long" });
 const mobile = matchMedia("(max-width: 700px)");
 const notesId = id => id.startsWith("notes-");
-const archiveId = "general";
 const demoStorageKey = "liniya-demo-notes";
 const state = {
   user: null, demo: false, register: false, chats: [], chat: null,
@@ -134,7 +133,7 @@ function renderChats() {
     const row = label("li", "");
     const item = button("", () => selectChat(chat, true), "chat", "chat:" + chat.id);
     if (state.chat?.id === chat.id) item.setAttribute("aria-current", "true");
-    const glyph = label("span", chat.id === "general" ? "#" : [...chat.title][0].toUpperCase(), "chat-glyph");
+    const glyph = label("span", [...chat.title][0].toUpperCase(), "chat-glyph");
     glyph.setAttribute("aria-hidden", "true");
     const text = label("span", "", "truncate");
     text.append(label("strong", chat.title), label("small", chat.lastText || "Нет сообщений"));
@@ -150,15 +149,15 @@ function renderChats() {
 }
 function roomHeading() {
   el("room-title").textContent = state.chat.title;
-  el("room-type").textContent = notesId(state.chat.id) ? "Личные" : state.chat.id === archiveId ? "Только чтение" : "Частный";
-  el("composer").hidden = state.chat.id === archiveId;
+  el("room-type").textContent = notesId(state.chat.id) ? "Личные" : "Частный";
 }
 async function refreshChats(initial = false) {
   if (!state.user || state.demo || state.list) return;
   const marker = {};
   state.list = marker;
   try {
-    const { chats } = await api("chats/");
+    const response = await api("chats/");
+    const chats = response.chats.filter(chat => chat.id !== "general");
     if (state.list !== marker) return;
     const chat = chats.find(item => item.id === state.chat?.id);
     if (chat) { state.chat = chat; roomHeading(); }
@@ -232,14 +231,14 @@ function messageRow(entry) {
   if (!state.demo) {
     const actions = label("div", "", "message-actions");
     actions.append(button("Переслать", () => openForward(entry), "plain", "forward:" + entry.id));
-    if (mine && state.chat.id !== archiveId && !entry.forwardedFrom) actions.append(button("Изменить", () => {
+    if (mine && !entry.forwardedFrom) actions.append(button("Изменить", () => {
       state.edit = entry;
       el("message").value = entry.text;
       errorAt("send-error");
       updateComposer();
       el("message").focus();
     }, "plain", "edit:" + entry.id));
-    if (mine && state.chat.id !== archiveId) actions.append(button("Удалить", () => {
+    if (mine) actions.append(button("Удалить", () => {
       el("delete-dialog").dataset.message = entry.id;
       errorAt("delete-error");
       el("delete-dialog").showModal();
@@ -346,7 +345,7 @@ function openForward(entry) {
   dialog.dataset.source = state.chat.id;
   dialog.dataset.message = entry.id;
   const select = el("forward-to");
-  select.replaceChildren(...state.chats.filter(chat => chat.id !== archiveId).map(chat => {
+  select.replaceChildren(...state.chats.map(chat => {
     const option = label("option", chat.title);
     option.value = chat.id;
     return option;
@@ -381,7 +380,7 @@ busy(el("forward-form"), async () => {
   }
 });
 async function updateMembers(chat) {
-  if (chat.id === "general" || notesId(chat.id)) return;
+  if (notesId(chat.id)) return;
   const { members } = await api(path(chat, "members/"));
   if (state.chat?.id !== chat.id || !el("info-dialog").open) return;
   el("members").replaceChildren(...members.map(user => {
@@ -397,7 +396,6 @@ async function openInfo() {
   el("info-name").textContent = chat.title;
   el("rename").hidden = !owner || notesId(chat.id);
   el("invite-form").hidden = !owner || !state.user.canInvite || notesId(chat.id);
-  el("open-chat-note").hidden = chat.id !== "general";
   el("personal-notes-note").hidden = !notesId(chat.id);
   el("invite-form").reset();
   el("info-status").textContent = "";

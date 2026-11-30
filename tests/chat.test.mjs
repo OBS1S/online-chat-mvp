@@ -202,7 +202,7 @@ test("Existing chat features remain available and new accounts cannot invite par
   }
 });
 
-test("An existing account and its conversation survive the database migration", async () => {
+test("Existing accounts keep private notes while legacy messages stay in the database", async () => {
   const dir = await mkdtemp(join(tmpdir(), "line-chat-legacy-"));
   const databasePath = join(dir, "legacy.sqlite");
   const db = new DatabaseSync(databasePath);
@@ -225,12 +225,19 @@ test("An existing account and its conversation survive the database migration", 
     assert.match(login.result.user.inviteCode, /^[0-9a-f]{12}$/);
     const cookie = login.headers.get("set-cookie").split(";")[0];
     const { chats } = (await call(host, "/api/chats/", { cookie })).result;
-    assert.equal(chats[0].title, "Заметки");
-    assert.equal(chats[1].title, "Архив общего чата");
+    assert.deepEqual(chats.map(chat => chat.title), ["Заметки"]);
     assert.deepEqual((await call(host, "/api/messages/", { cookie })).result.messages, []);
-    assert.equal((await call(host, "/api/chats/general/messages/", { cookie, body: { text: "Новая запись" } })).status, 403);
-    const history = await call(host, "/api/chats/general/messages/", { cookie });
-    assert.deepEqual(history.result.messages.map(row => [row.id, row.text]), [[7, "Старое сообщение"]]);
+    assert.equal((await call(host, "/api/chats/general/messages/", { cookie })).status, 404);
+    assert.equal((await call(host, "/api/chats/general/messages/", { cookie, body: { text: "Новая запись" } })).status, 404);
+    assert.equal((await call(host, "/api/messages/", {
+      cookie, body: { forward: { chatId: "general", messageId: 7 } }
+    })).status, 404);
+    const stored = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      assert.equal(stored.prepare("SELECT text FROM messages WHERE id = 7 AND chat_id = 'general'").get()?.text, "Старое сообщение");
+    } finally {
+      stored.close();
+    }
   } finally {
     if (host) await host.stop();
     await rm(dir, { recursive: true, force: true });

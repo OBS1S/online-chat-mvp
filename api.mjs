@@ -196,12 +196,12 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
   }
 
   async function requireChat(chatId, user) {
-    if ((isNotes(chatId) && chatId !== homeChat(user)) || (chatId === "general" && user.personalMode)) {
+    if ((isNotes(chatId) && chatId !== homeChat(user)) || chatId === "general") {
       throw new HttpError(404, "Чат не найден.");
     }
     const chat = await one(`
       SELECT id, title, owner_id AS ownerId FROM chats
-      WHERE id = ? AND (id = ? OR id = 'general' OR EXISTS (
+      WHERE id = ? AND (id = ? OR EXISTS (
         SELECT 1 FROM chat_members WHERE chat_id = chats.id AND user_id = ?
       ))`, chatId, homeChat(user), user.id);
     if (!chat) throw new HttpError(404, "Чат не найден.");
@@ -214,11 +214,10 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
       FROM chats c LEFT JOIN messages m ON m.id = (
         SELECT id FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1
       )
-      WHERE c.id = ? OR (c.id = 'general' AND ? = 0)
-        OR (c.id <> 'general' AND c.id NOT LIKE 'notes-%' AND EXISTS (
+      WHERE c.id = ? OR (c.id <> 'general' AND c.id NOT LIKE 'notes-%' AND EXISTS (
         SELECT 1 FROM chat_members WHERE chat_id = c.id AND user_id = ?
       ))
-      ORDER BY (c.id = ?) DESC, COALESCE(m.created_at, c.created_at) DESC, c.id`, homeChat(user), user.personalMode, user.id, homeChat(user));
+      ORDER BY (c.id = ?) DESC, COALESCE(m.created_at, c.created_at) DESC, c.id`, homeChat(user), user.id, homeChat(user));
   }
 
   async function createChat(request, userId) {
@@ -232,7 +231,7 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
   }
 
   async function listMembers(chatId) {
-    if (chatId === "general" || isNotes(chatId)) return [];
+    if (isNotes(chatId)) return [];
     return all(`
       SELECT u.id, u.name, u.avatar FROM chat_members cm JOIN users u ON cm.user_id = u.id
       WHERE cm.chat_id = ? ORDER BY u.name COLLATE NOCASE, u.id`, chatId);
@@ -378,9 +377,6 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
         }
         if (resource === "messages") {
           if (id === undefined && method === "GET") return reply(200, await readHistory(url, chatId));
-          if (chatId === "general" && ["POST", "PATCH", "DELETE"].includes(method)) {
-            throw new HttpError(403, "Архив доступен только для чтения.");
-          }
           if (id === undefined && method === "POST") return reply(201, { message: await saveMessage(request, chatId, user) });
           if (id !== undefined && ["PATCH", "DELETE"].includes(method)) {
             return reply(200, await changeMessage(request, chatId, user, cursor(id)));
