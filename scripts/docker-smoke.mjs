@@ -6,7 +6,7 @@ const email = "docker-" + Date.now() + "@example.test";
 const request = (path, body, session) => fetch(url + path, {
   method: body === undefined ? "GET" : "POST",
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  headers: { ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(session ? { Cookie: session } : {}) },
+  headers: { Connection: "close", ...(body === undefined ? {} : { "Content-Type": "application/json" }), ...(session ? { Cookie: session } : {}) },
   signal: AbortSignal.timeout(10000)
 });
 
