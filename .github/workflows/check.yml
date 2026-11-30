@@ -1,0 +1,26 @@
+name: Check build
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Run API tests
+        run: node --test
+      - name: Build and start the container
+        run: docker compose up --build -d --wait
+      - name: Check HTTP and persisted data
+        run: node scripts/docker-smoke.mjs
+      - name: Show container status
+        if: always()
+        run: docker compose ps && docker compose logs --tail 30
+      - name: Remove temporary CI containers
+        if: always()
+        run: docker compose down -v
