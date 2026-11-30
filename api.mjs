@@ -138,6 +138,7 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
     if (results[0].results[0].attempts > 12 || results[1]?.results[0].attempts > 45) {
       throw new HttpError(429, "Слишком много попыток. Попробуйте позже.");
     }
+    if (randomBytes(1)[0] < 4) await run("DELETE FROM auth_attempts WHERE window_start <= ?", time - 86400000);
   }
 
   async function getMe(id) {

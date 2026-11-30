@@ -2,7 +2,8 @@ import { SERVER_URL } from "./config.js";
 
 const origin = location.hostname.endsWith(".github.io") ? SERVER_URL.replace(/\/$/, "") : "";
 const tokenKey = "liniya-session:" + origin;
-let token = origin ? sessionStorage.getItem(tokenKey) : null;
+let token = null;
+try { if (origin) token = sessionStorage.getItem(tokenKey); } catch { /* Storage is optional. */ }
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -14,8 +15,10 @@ export class ApiError extends Error {
 export function saveToken(value) {
   token = value || null;
   if (!origin) return;
-  if (token) sessionStorage.setItem(tokenKey, token);
-  else sessionStorage.removeItem(tokenKey);
+  try {
+    if (token) sessionStorage.setItem(tokenKey, token);
+    else sessionStorage.removeItem(tokenKey);
+  } catch { /* Keep the token in memory for the current page. */ }
 }
 
 export async function api(path, { method = "GET", data, signal } = {}) {
@@ -56,7 +59,8 @@ export function avatarData(file) {
       ctx.fillStyle = "#e5e5e5";
       ctx.fillRect(0, 0, 192, 192);
       ctx.drawImage(image, (image.naturalWidth - size) / 2, (image.naturalHeight - size) / 2, size, size, 0, 0, 192, 192);
-      resolve(canvas.toDataURL("image/jpeg", .82));
+      try { resolve(canvas.toDataURL("image/jpeg", .82)); }
+      catch { reject(Error("Не удалось обработать изображение.")); }
     };
     image.onerror = () => { URL.revokeObjectURL(url); reject(Error("Не удалось открыть изображение.")); };
     image.src = url;
