@@ -1,6 +1,6 @@
 {
-  "name": "Линия — чаты",
-  "short_name": "Линия",
+  "name": "linechat — чаты",
+  "short_name": "linechat",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

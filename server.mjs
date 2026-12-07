@@ -14,6 +14,7 @@ const types = Object.freeze({
   "style.css": "text/css; charset=utf-8",
   "client.js": "text/javascript; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
+  "appearance.js": "text/javascript; charset=utf-8",
   "config.js": "text/javascript; charset=utf-8",
   "manifest.webmanifest": "application/manifest+json",
   "favicon.png": "image/png"
@@ -127,5 +128,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     pagesOrigin: process.env.PAGES_ORIGIN || "",
     secureCookies: process.env.SECURE_COOKIES === "1"
   });
-  server.listen(port, host, () => console.log("Линия: http://" + host + ":" + port));
+  server.listen(port, host, () => console.log("linechat: http://" + host + ":" + port));
 }

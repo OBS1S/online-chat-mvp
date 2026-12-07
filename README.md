@@ -1,4 +1,4 @@
-# Линия
+# linechat
 
 [Открыть чат](https://obs1s.github.io/online-chat-mvp/)
 

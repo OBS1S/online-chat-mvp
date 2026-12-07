@@ -352,6 +352,14 @@ function authMode(register) {
   revealSecret(el("account-password"), false);
   errorAt("account-error");
 }
+function showHeader(view) {
+  const landing = view === "landing";
+  el("site-header").dataset.mode = view;
+  el("landing-nav").hidden = !landing;
+  el("source-link").hidden = !landing;
+  el("app-project-link").hidden = view !== "account" && view !== "workspace";
+  el("open-account").hidden = !landing && view !== "demo-workspace";
+}
 function showAccount(message = "") {
   state.generation++;
   state.demo = false;
@@ -378,7 +386,7 @@ function showAccount(message = "") {
   el("demo-account").hidden = true;
   el("account").hidden = false;
   el("account-form").reset();
-  el("open-account").hidden = true;
+  showHeader("account");
   authMode(false);
   errorAt("account-error", message);
 }
@@ -397,7 +405,7 @@ function showWorkspace(user) {
   el("room").hidden = true;
   el("no-chat").hidden = false;
   el("chat-search").value = "";
-  el("open-account").hidden = !state.demo;
+  showHeader(state.demo ? "demo-workspace" : "workspace");
   el("profile").hidden = state.demo;
   el("create").hidden = state.demo;
   el("new-group").hidden = state.demo;
@@ -790,8 +798,9 @@ busy(el("account-form"), async () => {
   }
 });
 el("menu-logout").addEventListener("click", async () => {
+  if (state.demo) { location.assign("./?demo"); return; }
   try {
-    if (!state.demo) await send("auth/logout/", "POST", {});
+    await send("auth/logout/", "POST", {});
     showAccount();
     el("account-email").focus();
   } catch (error) { report("list-error", error); }
@@ -1400,11 +1409,19 @@ function demo() {
   renderChats();
   if (!mobile.matches) selectChat(state.chats[0]);
 }
+const demoLogin = el("demo-login-value").textContent;
+const demoKey = el("demo-key-value").textContent;
+el("fill-demo").addEventListener("click", () => {
+  el("demo-login").value = demoLogin;
+  el("demo-key").value = demoKey;
+  errorAt("demo-error");
+  el("demo-form").querySelector('button[type="submit"]').focus();
+});
 busy(el("demo-form"), async () => {
   const form = el("demo-form");
   const values = new FormData(form);
   errorAt("demo-error");
-  if (String(values.get("login")).trim().toLowerCase() !== "demo" || values.get("key") !== "liniya-demo") {
+  if (String(values.get("login")).trim().toLowerCase() !== demoLogin || values.get("key") !== demoKey) {
     errorAt("demo-error", "Проверьте логин и мастер-ключ.");
     return;
   }
@@ -1426,14 +1443,17 @@ document.addEventListener("visibilitychange", refresh);
 async function start() {
   const query = new URLSearchParams(location.search);
   if (query.get("view") === "about") {
-    location.replace("./about.html");
+    location.replace("./#project");
     return;
   }
-  el("try-demo").hidden = false;
-  if (query.has("demo") || (!hasServer && !query.has("account"))) {
+  if (query.has("demo")) {
+    showHeader("demo-entry");
     el("demo-account").hidden = false;
     return;
   }
+  if (!query.has("account")) { showHeader("landing"); return; }
+  showHeader("account");
+  el("try-demo").hidden = false;
   try {
     const { user } = await api("auth/me/");
     showWorkspace(user);
