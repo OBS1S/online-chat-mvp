@@ -1,4 +1,4 @@
-import { api, avatarData, hasServer, saveToken } from "./client.js";
+import { api, avatarData, chatWallpaper, hasServer, saveToken, wallpaperImage } from "./client.js";
 
 const el = id => document.getElementById(id);
 const clock = new Intl.DateTimeFormat("ru", { hour: "2-digit", minute: "2-digit" });
@@ -102,7 +102,7 @@ async function openMediaFile(entry) {
   }
 }
 const sidebar = el("chat-sidebar");
-const panels = [...document.querySelectorAll(".side-panel")];
+const panels = [...sidebar.parentElement.querySelectorAll(".side-panel")];
 const currentPanel = () => state.panels.at(-1);
 const panelIs = id => currentPanel() === id;
 function paintPanel(focusId) {
@@ -137,6 +137,7 @@ function leavePanel(id) {
   }
 }
 function openPanel(id, focusId) {
+  if (narrowDetails.matches) closeDetails();
   if (currentPanel() !== id) state.panels.push(id);
   paintPanel(focusId);
 }
@@ -145,6 +146,7 @@ function closePanel() {
   paintPanel(state.panels.length ? "" : "chat-search");
 }
 function returnToChats(view = state.view, focus = false) {
+  closeDetails();
   for (const id of state.panels.splice(0).reverse()) leavePanel(id);
   state.view = view;
   paintPanel(focus ? "chat-search" : "");
@@ -354,6 +356,7 @@ function showAccount(message = "") {
   state.generation++;
   state.demo = false;
   state.user = state.chat = state.list = null;
+  refreshWallpaper();
   state.chats = [];
   state.messages.clear();
   state.drafts.clear();
@@ -381,6 +384,8 @@ function showAccount(message = "") {
 }
 function renderProfile() {
   picture(el("profile-avatar"), state.user);
+  el("settings-name").textContent = state.user.name;
+  el("settings-email").textContent = state.user.email;
 }
 function showWorkspace(user) {
   state.generation++;
@@ -461,6 +466,7 @@ function roomHeading() {
   el("room-block").textContent = chat.blocked ? "Разблокировать" : "Заблокировать";
   el("room-delete").hidden = notesId(chat.id);
   el("room-favorite-button").textContent = chat.favorite ? "Убрать из избранного" : "Добавить в избранное";
+  if (detailsChat === chat.id) el("info-name").textContent = chat.title;
 }
 async function refreshChats(initial = false) {
   if (!state.user || state.demo || state.list) return;
@@ -511,6 +517,7 @@ function selectChat(chat, focus = false) {
     state.history?.abort();
     state.history = state.pending = null;
     state.chat = chat;
+    refreshWallpaper();
     state.jump = false;
     el("room-latest").hidden = true;
     state.messages = new Map();
@@ -706,10 +713,22 @@ busy(el("forward-form"), async () => {
     if (state.generation === generation) report("forward-error", error);
   }
 });
+const narrowDetails = matchMedia("(max-width: 1000px)");
+let detailsChat = null;
+function closeDetails(focus = false) {
+  if (!detailsChat) return;
+  detailsChat = null;
+  el("info-dialog").hidden = true;
+  el("room-info").setAttribute("aria-expanded", "false");
+  delete el("workspace").dataset.details;
+  if (focus) el("room-menu-toggle").focus({preventScroll:true});
+}
+el("info-dialog").querySelector("[data-close-details]").addEventListener("click", () => closeDetails(true));
+
 async function updateMembers(chat) {
   if (notesId(chat.id)) return;
   const { members } = await api(path(chat, "members/"));
-  if (state.chat?.id !== chat.id || !panelIs("info-dialog")) return;
+  if (detailsChat !== chat.id) return;
   el("members").replaceChildren(...members.map(user => {
     const row = label("li", "");
     row.append(avatar(user), label("span", user.name));
@@ -719,6 +738,8 @@ async function updateMembers(chat) {
 }
 async function openInfo() {
   const chat = state.chat;
+  if (!chat) return;
+  if (state.panels.length) returnToChats("chat");
   const owner = chat.ownerId === state.user.id;
   el("info-name").textContent = chat.title;
   el("info-heading").textContent = chat.peerId ? "Данные контакта" : "Данные чата";
@@ -730,8 +751,13 @@ async function openInfo() {
   el("info-status").textContent = "";
   el("members").replaceChildren();
   errorAt("info-error");
-  openPanel("info-dialog");
-  try { await updateMembers(chat); } catch (error) { report("info-error", error); }
+  detailsChat = chat.id;
+  el("workspace").dataset.details = "open";
+  el("room-info").setAttribute("aria-expanded", "true");
+  el("info-dialog").hidden = false;
+  el("info-heading").focus({preventScroll:true});
+  try { await updateMembers(chat); }
+  catch (error) { if (detailsChat === chat.id) report("info-error", error); }
 }
 
 function revealSecret(input, visible) {
@@ -781,6 +807,7 @@ document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
   if (!el("chat-menu").hidden) { setMenu(false); menuToggle.focus(); }
   else if (!el("room-menu").hidden) { setRoomMenu(false); roomMenu.focus(); }
+  else if (detailsChat && !currentPanel()) closeDetails(true);
   else if (currentPanel()) closePanel();
 });
 el("new-group").addEventListener("click", () => { returnToChats(); openGroup(); });
@@ -803,8 +830,7 @@ el("rail-chats").addEventListener("click", () => returnToChats(mobile.matches ? 
 el("rail-media").addEventListener("click", () => { returnToChats(); openGallery(); });
 el("media-more").addEventListener("click", () => void loadGallery(Boolean(state.gallery?.last)));
 el("profile").addEventListener("click", () => {
-  el("settings-title").textContent = state.user.name;
-  picture(el("settings-avatar"), state.user);
+  renderProfile();
   el("settings-search").value = "";
   el("settings-search").dispatchEvent(new Event("input"));
   returnToChats();
@@ -813,7 +839,7 @@ el("profile").addEventListener("click", () => {
 el("settings-search").addEventListener("input", () => {
   const query = el("settings-search").value.trim().toLocaleLowerCase("ru");
   let found = false;
-  for (const link of document.querySelectorAll(".settings-link")) {
+  for (const link of el("settings-dialog").querySelectorAll(".settings-link")) {
     link.hidden = !link.textContent.toLocaleLowerCase("ru").includes(query);
     found ||= !link.hidden;
   }
@@ -915,7 +941,7 @@ busy(el("invite-form"), async () => {
   const chat = state.chat;
   try {
     const { member } = await send(path(chat, "members/"), "POST", { code: el("invite-code").value });
-    if (state.chat?.id !== chat.id || !panelIs("info-dialog")) return;
+    if (detailsChat !== chat.id) return;
     el("invite-form").reset();
     el("info-status").textContent = member.name + " добавлен в чат.";
     await updateMembers(chat);
@@ -1134,6 +1160,7 @@ function closeRoom() {
   state.history?.abort();
   state.history = state.pending = null;
   state.chat = null;
+  refreshWallpaper();
   state.jump = false;
   state.messages.clear();
   replace(el("messages"), []);
@@ -1152,8 +1179,69 @@ function displayPreferences(mode = "all") {
   el("room-muted").checked = Boolean(state.chat.muted);
   el("room-favorite").checked = Boolean(state.chat.favorite);
   el("room-theme").value = state.chat.theme || "graphite";
+  el("wallpaper-status").textContent = "";
+  errorAt("wallpaper-error");
+  syncWallpaperControls();
   openPanel("room-preferences-panel");
 }
+const wallpaperKey = () => state.user && !state.demo && state.chat ? state.user.id + ":" + state.chat.id : null;
+let wallpaperURL = "";
+let wallpaperVersion = 0;
+let wallpaperBusy = false;
+function syncWallpaperControls() {
+  el("room-wallpaper").disabled = wallpaperBusy;
+  el("wallpaper-reset").disabled = wallpaperBusy;
+  el("wallpaper-reset").hidden = !wallpaperURL;
+}
+function showWallpaper(blob) {
+  if (wallpaperURL) URL.revokeObjectURL(wallpaperURL);
+  wallpaperURL = blob ? URL.createObjectURL(blob) : "";
+  const timeline = el("timeline");
+  if (wallpaperURL) timeline.style.setProperty("--chat-wallpaper", 'url("' + wallpaperURL + '")');
+  else timeline.style.removeProperty("--chat-wallpaper");
+  timeline.classList.toggle("has-wallpaper", Boolean(wallpaperURL));
+  syncWallpaperControls();
+}
+async function refreshWallpaper() {
+  const version = ++wallpaperVersion;
+  const key = wallpaperKey();
+  showWallpaper(null);
+  if (!key) return;
+  try {
+    const blob = await chatWallpaper(key);
+    if (version === wallpaperVersion && key === wallpaperKey()) showWallpaper(blob);
+  } catch {
+    if (version === wallpaperVersion) errorAt("wallpaper-error", "Хранилище изображений недоступно.");
+  }
+}
+async function changeWallpaper(file) {
+  const key = wallpaperKey();
+  if (!key || wallpaperBusy) return;
+  wallpaperBusy = true;
+  syncWallpaperControls();
+  errorAt("wallpaper-error");
+  el("wallpaper-status").textContent = "";
+  try {
+    const blob = file ? await wallpaperImage(file) : null;
+    await chatWallpaper(key, blob);
+    if (key !== wallpaperKey()) return;
+    wallpaperVersion++;
+    showWallpaper(blob);
+    el("wallpaper-status").textContent = file ? "Фон сохранён." : "Фон убран.";
+  } catch (error) {
+    if (key === wallpaperKey()) errorAt("wallpaper-error", error.message || "Не удалось изменить фон.");
+  } finally {
+    wallpaperBusy = false;
+    syncWallpaperControls();
+  }
+}
+el("room-wallpaper").addEventListener("change", event => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (file) void changeWallpaper(file);
+});
+el("wallpaper-reset").addEventListener("click", () => void changeWallpaper(null));
+
 async function saveRoom(action, value) {
   const chat = state.chat;
   const generation = state.generation;
@@ -1224,6 +1312,7 @@ el("room-mute").addEventListener("click", () => displayPreferences("mute"));
 el("room-theme-button").addEventListener("click", () => displayPreferences("theme"));
 el("room-favorite-button").addEventListener("click", () => displayPreferences("favorite"));
 el("info-preferences").addEventListener("click", () => displayPreferences());
+el("info-theme").addEventListener("click", () => displayPreferences("theme"));
 el("room-media").addEventListener("click", () => openGallery(state.chat.id));
 el("room-block").addEventListener("click", () => roomAction("block"));
 el("room-clear").addEventListener("click", () => roomAction("clear"));

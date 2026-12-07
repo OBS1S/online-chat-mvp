@@ -43,6 +43,47 @@ export async function api(path, { method = "GET", data, signal, blob = false } =
 
 export const hasServer = Boolean(origin) || !location.hostname.endsWith(".github.io");
 
+let wallpaperDb;
+export async function chatWallpaper(key, value) {
+  wallpaperDb ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open("liniya-appearance", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("wallpapers");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  }).catch(error => {
+    wallpaperDb = null;
+    throw error;
+  });
+  const db = await wallpaperDb;
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction("wallpapers", value === undefined ? "readonly" : "readwrite");
+    const store = transaction.objectStore("wallpapers");
+    const request = value === undefined ? store.get(key) : value === null ? store.delete(key) : store.put(value, key);
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
+export async function wallpaperImage(file) {
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 12 * 1024 * 1024) {
+    throw Error("Выберите изображение JPEG, PNG или WebP размером до 12 МБ.");
+  }
+  const decoded = await createImageBitmap(file).catch(() => { throw Error("Не удалось открыть изображение."); });
+  try {
+    const scale = Math.min(1, 1800 / Math.max(decoded.width, decoded.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(decoded.width * scale));
+    canvas.height = Math.max(1, Math.round(decoded.height * scale));
+    const context = canvas.getContext("2d");
+    context.fillStyle = "#222328";
+    context.fillRect(0, 0, canvas.width, canvas.height);
+    context.drawImage(decoded, 0, 0, canvas.width, canvas.height);
+    return await new Promise((resolve, reject) => {
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(Error("Не удалось сохранить изображение.")), "image/jpeg", .82);
+    });
+  } finally { decoded.close(); }
+}
+
 export function avatarData(file) {
   return new Promise((resolve, reject) => {
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 10 * 1024 * 1024) {
