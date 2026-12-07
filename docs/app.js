@@ -8,7 +8,8 @@ const notesId = id => id.startsWith("notes-");
 const demoStorageKey = "liniya-demo-notes";
 const state = {
   user: null, demo: false, register: false, chats: [], chat: null,
-  messages: new Map(), drafts: new Map(), edit: null, pending: null,
+  messages: new Map(), drafts: new Map(), attachments: new Map(), seen: new Map(), selected: new Set(),
+  selecting: false, unreadOnly: false, preferences: {}, gallery: null, edit: null, pending: null,
   history: null, list: null, more: false, generation: 0, avatarVersion: 0
 };
 const send = (path, method, data) => api(path, { method, data });
@@ -18,9 +19,231 @@ function errorAt(id, message = "") {
   el(id).hidden = !message;
   el(id).textContent = message;
 }
-function status(text, available = false) {
-  el("status").textContent = text;
-  el("status").classList.toggle("available", available);
+const format = new Intl.DateTimeFormat("ru", { dateStyle: "medium", timeStyle: "short" });
+const mediaTypes = new Set(["image/jpeg", "image/png", "image/gif", "image/webp", "video/mp4", "video/webm"]);
+const isVideo = entry => entry.mediaType.startsWith("video/");
+const mediaPath = entry => "media/" + entry.chatId + "/" + entry.id + "/";
+const queuedThumbnails = new Set();
+const thumbnailObserver = new IntersectionObserver(items => {
+  for (const {target, isIntersecting} of items) {
+    if (!isIntersecting) continue;
+    thumbnailObserver.unobserve(target);
+    queuedThumbnails.delete(target);
+    void loadThumbnail(target);
+  }
+}, { rootMargin: "80px" });
+const thumbnails = new Map();
+let playing = null;
+
+async function loadThumbnail(image) {
+  const generation = state.generation;
+  try {
+    const blob = await api(image.dataset.file, { blob: true });
+    if (!image.isConnected || state.generation !== generation) return;
+    const url = URL.createObjectURL(blob);
+    thumbnails.set(image, url);
+    image.src = url;
+  } catch {
+    // The accessible file button remains available for a manual retry.
+  }
+}
+function releaseThumbnails() {
+  for (const image of queuedThumbnails) {
+    if (image.isConnected) continue;
+    thumbnailObserver.unobserve(image);
+    queuedThumbnails.delete(image);
+  }
+  for (const [image, url] of thumbnails) {
+    if (image.isConnected && !el("workspace").hidden) continue;
+    URL.revokeObjectURL(url);
+    thumbnails.delete(image);
+  }
+}
+function fileButton(entry) {
+  const control = button("", () => void openMediaFile(entry), "file-button", "file:" + entry.chatId + ":" + entry.id);
+  if (isVideo(entry)) {
+    control.append(label("span", "▶", "video-preview"));
+  } else {
+    const image = new Image();
+    image.alt = "";
+    image.dataset.file = mediaPath(entry);
+    queuedThumbnails.add(image);
+    thumbnailObserver.observe(image);
+    control.append(image);
+  }
+  control.append(label("span", entry.mediaName, "file-name"));
+  return control;
+}
+async function openMediaFile(entry) {
+  const dialog = el("media-dialog");
+  const marker = {};
+  playing = marker;
+  el("media-file-title").textContent = entry.mediaName;
+  errorAt("media-file-error");
+  el("media-download").hidden = true;
+  el("media-player").replaceChildren(label("p", "Загружаем файл…", "hint"));
+  dialog.showModal();
+  try {
+    const blob = await api(mediaPath(entry), { blob: true });
+    if (playing !== marker || !dialog.open) return;
+    marker.url = URL.createObjectURL(blob);
+    const player = document.createElement(isVideo(entry) ? "video" : "img");
+    if (player.tagName === "VIDEO") { player.controls = true; player.playsInline = true; }
+    else player.alt = entry.mediaName;
+    player.src = marker.url;
+    el("media-player").replaceChildren(player);
+    el("media-download").href = marker.url;
+    el("media-download").download = entry.mediaName;
+    el("media-download").hidden = false;
+  } catch (error) {
+    if (playing !== marker) return;
+    el("media-player").replaceChildren();
+    report("media-file-error", error);
+  }
+}
+el("media-dialog").addEventListener("close", () => {
+  if (playing?.url) URL.revokeObjectURL(playing.url);
+  playing = null;
+  el("media-player").replaceChildren();
+});
+
+function setSection(section) {
+  const media = section === "media";
+  el("workspace").dataset.section = section;
+  el("media-view").hidden = !media;
+  el("rail-chats").setAttribute("aria-current", String(!media));
+  el("rail-media").setAttribute("aria-current", String(media));
+  if (!media) {
+    state.gallery = null;
+    el("media-grid").replaceChildren();
+    releaseThumbnails();
+  }
+}
+async function loadGallery(append = false) {
+  if (state.gallery?.loading || el("media-view").hidden) return;
+  const previous = append ? state.gallery?.last : null;
+  const marker = { loading: true, last: previous };
+  state.gallery = marker;
+  el("media-more").hidden = true;
+  errorAt("media-error");
+  try {
+    const {items, more} = state.demo ? {items: [], more: false}
+      : await api("media/" + (previous ? "?before=" + previous : ""));
+    if (state.gallery !== marker) return;
+    for (const entry of items) {
+      const row = label("li", "", "media-card");
+      row.append(fileButton(entry), label("small", entry.title + " · " + format.format(new Date(entry.createdAt))));
+      el("media-grid").append(row);
+    }
+    marker.last = items.at(-1)?.id ?? previous;
+    el("media-more").hidden = !more;
+    el("media-empty").hidden = Boolean(marker.last);
+  } catch (error) {
+    if (state.gallery !== marker) return;
+    report("media-error", error);
+    el("media-more").hidden = false;
+  } finally { marker.loading = false; }
+}
+
+const menuToggle = el("chat-menu-toggle");
+function setMenu(open) {
+  el("chat-menu").hidden = !open;
+  menuToggle.setAttribute("aria-expanded", String(open));
+}
+function selectMode(value) {
+  state.selected.clear();
+  state.selecting = value;
+  el("selection").hidden = !value;
+  renderChats();
+}
+function selectRow(chat) {
+  if (!state.selecting) { selectChat(chat, true); return; }
+  if (state.selected.has(chat.id)) state.selected.delete(chat.id);
+  else state.selected.add(chat.id);
+  renderChats();
+}
+function changeFilter(unread) {
+  state.unreadOnly = unread;
+  el("filter-unread").setAttribute("aria-pressed", String(unread));
+  el("filter-all").setAttribute("aria-pressed", String(!unread));
+  renderChats();
+}
+async function markChats(chats, explicit = false) {
+  const generation = state.generation;
+  try {
+    for (let i = 0; i < chats.length; i += 200) {
+      if (state.generation !== generation) return;
+      await send("chats/read/", "POST", {chats: chats.slice(i, i + 200)});
+    }
+    if (state.generation !== generation) return;
+    if (explicit) {
+      selectMode(false);
+      el("chat-feedback").textContent = "Отмечено как прочитанное.";
+    }
+    state.list = null;
+    void refreshChats();
+  } catch (error) {
+    if (state.generation !== generation) return;
+    for (const chat of chats) {
+      if (state.seen.get(chat.id) === chat.lastId) state.seen.delete(chat.id);
+    }
+    if (explicit) report("list-error", error);
+  }
+}
+function markVisible(id, items) {
+  const lastId = items.at(-1)?.id;
+  if (!lastId || notesId(id) || document.hidden || el("workspace").dataset.section === "media" ||
+    (mobile.matches && el("workspace").dataset.view !== "chat") || lastId <= (state.seen.get(id) ?? 0)) return;
+  state.seen.set(id, lastId);
+  void markChats([{id, lastId}]);
+}
+
+function readPreferences() {
+  try { return JSON.parse(localStorage.getItem("liniya-preferences:" + state.user.id)) ?? {}; }
+  catch { return {}; }
+}
+function applyPreferences() {
+  el("workspace").classList.toggle("compact", Boolean(state.preferences.compact));
+  el("compact-setting").checked = Boolean(state.preferences.compact);
+  el("enter-setting").checked = state.preferences.enter !== false;
+  el("sound-setting").checked = Boolean(state.preferences.sound);
+}
+let soundContext;
+function chime() {
+  if (!soundContext || soundContext.state !== "running") return;
+  const osc = soundContext.createOscillator();
+  const gain = soundContext.createGain();
+  const now = soundContext.currentTime;
+  osc.frequency.value = 520;
+  gain.gain.setValueAtTime(.055, now);
+  gain.gain.exponentialRampToValueAtTime(.001, now + .15);
+  osc.connect(gain).connect(soundContext.destination);
+  osc.start(now);
+  osc.stop(now + .16);
+}
+function prepareSound() {
+  if (!state.preferences.sound) return;
+  try {
+    soundContext ??= new AudioContext();
+    if (soundContext.state !== "running") void soundContext.resume().catch(() => {});
+  } catch { /* Audio may be unavailable in the browser. */ }
+}
+for (const [id, key] of [["compact-setting", "compact"], ["enter-setting", "enter"], ["sound-setting", "sound"]]) {
+  el(id).addEventListener("change", () => {
+    state.preferences[key] = el(id).checked;
+    try { localStorage.setItem("liniya-preferences:" + state.user.id, JSON.stringify(state.preferences)); } catch {}
+    if (key === "sound") prepareSound();
+    applyPreferences();
+  });
+}
+
+function mediaData(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({ name: file.name, type: file.type, content: reader.result.split(",")[1] });
+    reader.onerror = () => reject(Error("Не удалось прочитать файл."));
+    reader.readAsDataURL(file);
+  });
 }
 function report(id, error) {
   if (error.status === 401 && state.user && !state.demo) showAccount(error.message);
@@ -91,11 +314,18 @@ function showAccount(message = "") {
   state.chats = [];
   state.messages.clear();
   state.drafts.clear();
+  state.attachments.clear();
+  state.seen.clear();
+  setMenu(false);
+  selectMode(false);
+  setSection("chats");
   state.history?.abort();
   state.history = state.pending = null;
   saveToken(null);
   for (const dialog of document.querySelectorAll("dialog[open]")) dialog.close();
   el("workspace").hidden = true;
+  replace(el("messages"), []);
+  releaseThumbnails();
   el("demo-account").hidden = true;
   el("account").hidden = false;
   el("account-form").reset();
@@ -105,7 +335,6 @@ function showAccount(message = "") {
 }
 function renderProfile() {
   picture(el("profile-avatar"), state.user);
-  el("profile-name").textContent = state.user.name;
 }
 function showWorkspace(user) {
   state.generation++;
@@ -120,19 +349,36 @@ function showWorkspace(user) {
   el("open-account").hidden = !state.demo;
   el("profile").hidden = state.demo;
   el("create").hidden = state.demo;
+  el("new-group").hidden = state.demo;
+  el("attach").hidden = state.demo;
+  setSection("chats");
+  changeFilter(false);
+  state.preferences = readPreferences();
+  applyPreferences();
   if (state.demo) return;
   renderProfile();
-  status("На связи", true);
   void refreshChats(true);
 }
 function renderChats() {
   const query = el("chat-search").value.trim().toLocaleLowerCase("ru");
-  const matches = state.chats.filter(chat => chat.title.toLocaleLowerCase("ru").includes(query));
+  const unread = state.chats.filter(chat => chat.unread).length;
+  for (const id of ["unread-count", "rail-unread"]) {
+    el(id).textContent = unread ? String(unread) : "";
+    el(id).hidden = !unread;
+  }
+  el("read-selected").disabled = !state.selected.size;
+  const matches = state.chats.filter(chat => (!state.unreadOnly || chat.unread) && chat.title.toLocaleLowerCase("ru").includes(query));
+  el("no-rooms").textContent = state.unreadOnly ? "Непрочитанных чатов нет." : "Чаты не найдены.";
   el("no-rooms").hidden = matches.length > 0;
   replace(el("rooms"), matches.map(chat => {
     const row = label("li", "");
-    const item = button("", () => selectChat(chat, true), "chat", "chat:" + chat.id);
+    const item = button("", () => selectRow(chat), "chat", "chat:" + chat.id);
     if (state.chat?.id === chat.id) item.setAttribute("aria-current", "true");
+    if (state.selecting) {
+      const checked = state.selected.has(chat.id);
+      item.setAttribute("aria-pressed", String(checked));
+      item.append(label("span", checked ? "✓" : "", "selection-mark"));
+    }
     const glyph = label("span", [...chat.title][0].toUpperCase(), "chat-glyph");
     glyph.setAttribute("aria-hidden", "true");
     const text = label("span", "", "truncate");
@@ -143,13 +389,14 @@ function renderChats() {
       time.dateTime = chat.lastAt;
       item.append(time);
     }
+    if (chat.unread) item.append(label("span", String(chat.unread), "unread-badge"));
     row.append(item);
     return row;
   }));
 }
 function roomHeading() {
   el("room-title").textContent = state.chat.title;
-  el("room-type").textContent = notesId(state.chat.id) ? "Личные" : "Частный";
+  el("room-type").textContent = notesId(state.chat.id) ? "Личные" : state.chat.isGroup ? "Группа" : "Частный";
 }
 async function refreshChats(initial = false) {
   if (!state.user || state.demo || state.list) return;
@@ -162,6 +409,10 @@ async function refreshChats(initial = false) {
     const chat = chats.find(item => item.id === state.chat?.id);
     if (chat) { state.chat = chat; roomHeading(); }
     if (JSON.stringify(chats) !== JSON.stringify(state.chats)) {
+      if (!initial && state.preferences.sound && state.chats.length && chats.some(next => {
+        const last = state.chats.find(old => old.id === next.id);
+        return next.unread > (last?.unread ?? 0) && next.lastId > (last?.lastId ?? 0);
+      })) chime();
       state.chats = chats;
       renderChats();
     }
@@ -176,8 +427,11 @@ async function refreshChats(initial = false) {
 function updateComposer() {
   const input = el("message");
   input.rows = Math.min(input.value.split("\n").length, 4);
-  el("count").textContent = input.value.length + " / 500";
-  el("send").disabled = Boolean(state.pending) || !input.value.trim();
+  const file = state.edit ? null : state.attachments.get(state.chat?.id);
+  el("attachment-preview").hidden = !file;
+  el("attachment-name").textContent = file?.name ?? "";
+  el("attach").disabled = Boolean(state.edit || state.pending);
+  el("send").disabled = Boolean(state.pending) || (!input.value.trim() && !file && !state.edit?.mediaType);
   el("send").textContent = state.edit ? "Сохранить" : "Отправить";
   el("editing").hidden = !state.edit;
 }
@@ -187,6 +441,7 @@ function stopEdit() {
   updateComposer();
 }
 function selectChat(chat, focus = false) {
+  setSection("chats");
   if (chat.id !== state.chat?.id) {
     state.history?.abort();
     state.history = state.pending = null;
@@ -198,6 +453,7 @@ function selectChat(chat, focus = false) {
     errorAt("send-error");
     showHistoryError();
     replace(el("messages"), []);
+    releaseThumbnails();
     el("older").hidden = el("empty").hidden = true;
     el("older").disabled = false;
     el("loading").hidden = true;
@@ -209,6 +465,7 @@ function selectChat(chat, focus = false) {
   renderChats();
   if (focus) el("room-title").focus();
   if (!state.messages.size) void refreshHistory("initial");
+  else markVisible(chat.id, [...state.messages.values()].sort((a, b) => a.id - b.id));
 }
 function showHistoryError(message = "") {
   el("history-error").hidden = !message;
@@ -226,7 +483,8 @@ function messageRow(entry) {
   if (entry.forwardedFrom) {
     article.append(label("span", "Переслано от " + entry.forwardedFrom, "forwarded-label"));
   }
-  article.append(label("p", entry.text));
+  if (entry.mediaType) article.append(fileButton({ ...entry, chatId: state.chat.id }));
+  if (entry.text) article.append(label("p", entry.text));
   if (entry.updatedAt) article.append(label("small", "изменено", "muted"));
   if (!state.demo) {
     const actions = label("div", "", "message-actions");
@@ -263,6 +521,7 @@ function drawMessages(scroll = "", changed = true) {
       rows.push(messageRow(entry));
     }
     replace(el("messages"), rows);
+    releaseThumbnails();
   }
   el("older").hidden = !state.more;
   el("empty").hidden = entries.length > 0;
@@ -304,11 +563,11 @@ async function refreshHistory(mode = "") {
     el("loading").hidden = true;
     showHistoryError();
     drawMessages(mode === "older" ? "older" : mode === "initial" ? "end" : "", changed || mode === "initial");
-    status("На связи", true);
+    if (mode !== "older") markVisible(chat.id, data.messages);
   } catch (error) {
     if (state.history !== controller) return;
     if (error.status === 401) showAccount(error.message);
-    else { showHistoryError(error.message); status("Нет связи"); }
+    else showHistoryError(error.message);
   } finally {
     if (state.history === controller) state.history = null;
     if (!controller.signal.aborted) {
@@ -319,12 +578,12 @@ async function refreshHistory(mode = "") {
 }
 
 function openProfile() {
-  const { name, email, inviteCode, canInvite } = state.user;
+  const { name, email, inviteCode } = state.user;
   el("profile-form").reset();
   el("profile-nick").value = name;
   el("profile-email").textContent = email;
   el("my-code").textContent = inviteCode ?? "";
-  el("invite-code-box").hidden = !canInvite;
+  el("invite-code-box").hidden = !inviteCode;
   el("copy-code").textContent = "Копировать";
   el("avatar-preview").dataset.changed = "";
   picture(el("avatar-preview"), state.user);
@@ -332,9 +591,10 @@ function openProfile() {
   state.avatarVersion++;
   el("profile-dialog").showModal();
 }
-function openTitle(chat) {
+function openTitle(chat, group = false) {
   el("title-dialog").dataset.chat = chat?.id ?? "";
-  el("title-heading").textContent = chat ? "Переименовать чат" : "Новый чат";
+  el("title-dialog").dataset.group = String(group);
+  el("title-heading").textContent = chat ? "Переименовать чат" : group ? "Новая группа" : "Новый чат";
   el("title-input").value = chat?.title ?? "";
   errorAt("title-error");
   el("title-dialog").showModal();
@@ -395,7 +655,7 @@ async function openInfo() {
   const owner = chat.ownerId === state.user.id;
   el("info-name").textContent = chat.title;
   el("rename").hidden = !owner || notesId(chat.id);
-  el("invite-form").hidden = !owner || !state.user.canInvite || notesId(chat.id);
+  el("invite-form").hidden = !owner || (!state.user.canInvite && !chat.isGroup) || notesId(chat.id);
   el("personal-notes-note").hidden = !notesId(chat.id);
   el("invite-form").reset();
   el("info-status").textContent = "";
@@ -434,16 +694,89 @@ busy(el("account-form"), async () => {
     el("toggle-account").disabled = false;
   }
 });
-el("logout").addEventListener("click", async () => {
-  el("logout").disabled = true;
+el("menu-logout").addEventListener("click", async () => {
   try {
-    await send("auth/logout/", "POST", {});
+    if (!state.demo) await send("auth/logout/", "POST", {});
     showAccount();
     el("account-email").focus();
-  } catch (error) { report("profile-error", error); }
-  finally { el("logout").disabled = false; }
+  } catch (error) { report("list-error", error); }
 });
-el("profile").addEventListener("click", openProfile);
+menuToggle.addEventListener("click", () => setMenu(el("chat-menu").hidden));
+el("chat-menu").addEventListener("click", event => { if (event.target.closest("button")) setMenu(false); });
+document.addEventListener("pointerdown", event => {
+  if (!event.target.closest(".inbox-tools")) setMenu(false);
+  if (state.user) prepareSound();
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && !el("chat-menu").hidden) { setMenu(false); menuToggle.focus(); }
+});
+el("new-group").addEventListener("click", () => openTitle(undefined, true));
+el("select-chats").addEventListener("click", () => {
+  selectMode(!state.selecting);
+  el("rooms").querySelector("button")?.focus();
+});
+el("cancel-selection").addEventListener("click", () => { selectMode(false); menuToggle.focus(); });
+el("read-all").addEventListener("click", () => {
+  void markChats(state.chats.filter(chat => chat.unread), true);
+  menuToggle.focus();
+});
+el("read-selected").addEventListener("click", () => {
+  void markChats(state.chats.filter(chat => state.selected.has(chat.id) && chat.unread), true);
+  menuToggle.focus();
+});
+el("filter-all").addEventListener("click", () => changeFilter(false));
+el("filter-unread").addEventListener("click", () => changeFilter(true));
+el("rail-chats").addEventListener("click", () => {
+  setSection("chats");
+  if (mobile.matches) el("workspace").dataset.view = "list";
+  el("chat-search").focus();
+});
+el("rail-media").addEventListener("click", () => {
+  if (!el("media-view").hidden) return;
+  setSection("media");
+  el("media-empty").hidden = true;
+  el("media-title").focus();
+  void loadGallery();
+});
+el("media-more").addEventListener("click", () => void loadGallery(Boolean(state.gallery?.last)));
+el("profile").addEventListener("click", () => {
+  el("settings-title").textContent = state.user.name;
+  picture(el("settings-avatar"), state.user);
+  el("settings-search").value = "";
+  el("settings-search").dispatchEvent(new Event("input"));
+  el("settings-dialog").showModal();
+});
+el("settings-search").addEventListener("input", () => {
+  const query = el("settings-search").value.trim().toLocaleLowerCase("ru");
+  let found = false;
+  for (const link of document.querySelectorAll(".settings-link")) {
+    link.hidden = !link.textContent.toLocaleLowerCase("ru").includes(query);
+    found ||= !link.hidden;
+  }
+  el("settings-empty").hidden = found;
+});
+for (const [id, open] of [
+  ["settings-profile", openProfile],
+  ["settings-chats", () => el("chat-settings").showModal()],
+  ["settings-notifications", () => el("notification-settings").showModal()]
+]) {
+  el(id).addEventListener("click", () => { el("settings-dialog").close(); open(); });
+}
+el("attach").addEventListener("click", () => el("attachment").click());
+el("attachment").addEventListener("change", () => {
+  const file = el("attachment").files[0];
+  el("attachment").value = "";
+  if (!file || !state.chat || state.edit) return;
+  if (!mediaTypes.has(file.type) || !file.size || file.size > 8 * 1024 * 1024 || file.name.length > 180) {
+    errorAt("send-error", "Выберите JPEG, PNG, GIF, WebP, MP4 или WebM размером до 8 МБ.");
+    return;
+  }
+  state.attachments.set(state.chat.id, file);
+  errorAt("send-error");
+  updateComposer();
+});
+el("detach").addEventListener("click", () => { state.attachments.delete(state.chat.id); updateComposer(); });
+
 el("profile-file").addEventListener("change", async () => {
   const file = el("profile-file").files[0];
   const version = ++state.avatarVersion;
@@ -504,15 +837,17 @@ busy(el("title-form"), async () => {
   const generation = state.generation;
   const title = el("title-input").value;
   try {
-    const { chat } = await send(id ? path({ id }) : "chats/", id ? "PATCH" : "POST", { title });
+    const group = el("title-dialog").dataset.group === "true";
+    const { chat } = await send(id ? path({ id }) : "chats/", id ? "PATCH" : "POST", { title, group });
     if (generation !== state.generation) return;
     state.list = null;
     state.chats = id ? state.chats.map(item => item.id === id ? { ...item, ...chat } : item) : [chat, ...state.chats];
     el("title-dialog").close();
-    if (!id) el("chat-search").value = "";
+    if (!id) { el("chat-search").value = ""; changeFilter(false); }
     state.chat = id && state.chat?.id === id ? { ...state.chat, ...chat } : state.chat;
     selectChat(chat, true);
     roomHeading();
+    if (!id && chat.isGroup) void openInfo();
     void refreshChats();
   } catch (error) { report("title-error", error); }
 });
@@ -546,7 +881,7 @@ el("message").addEventListener("input", () => {
   updateComposer();
 });
 el("message").addEventListener("keydown", event => {
-  if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !matchMedia("(pointer: coarse)").matches) {
+  if (state.preferences.enter !== false && event.key === "Enter" && !event.shiftKey && !event.isComposing && !matchMedia("(pointer: coarse)").matches) {
     event.preventDefault();
     if (!el("send").disabled) el("composer").requestSubmit();
   }
@@ -557,8 +892,9 @@ el("composer").addEventListener("submit", async event => {
   const input = el("message");
   const initial = input.value;
   const text = initial.trim();
-  if (!chat || !text || state.pending) return;
   const edit = state.edit;
+  const file = edit ? null : state.attachments.get(chat?.id);
+  if (!chat || (!text && !file && !edit?.mediaType) || state.pending) return;
   const generation = state.generation;
   const marker = {};
   state.pending = marker;
@@ -576,7 +912,10 @@ el("composer").addEventListener("submit", async event => {
       } catch { /* The message is still available in the current page. */ }
     } else {
       const resource = "messages/" + (edit ? edit.id + "/" : "");
-      entry = (await send(path(chat, resource), edit ? "PATCH" : "POST", { text })).message;
+      const data = file ? { text, media: await mediaData(file) } : { text };
+      if (state.generation !== generation) return;
+      entry = (await send(path(chat, resource), edit ? "PATCH" : "POST", data)).message;
+      if (file && state.generation === generation && state.attachments.get(chat.id) === file) state.attachments.delete(chat.id);
     }
     if (state.pending !== marker) {
       if (state.generation !== generation) return;
@@ -624,7 +963,6 @@ function demo() {
   state.demoMessages = Array.isArray(extra) ? extra : [];
   state.demo = true;
   showWorkspace({ id: 1, name: "Гость" });
-  status("Демо");
   state.chats = [{ id: "notes-demo", title: "Заметки", lastText: state.demoMessages.at(-1)?.text }];
   renderChats();
   if (!mobile.matches) selectChat(state.chats[0]);
@@ -661,15 +999,14 @@ async function start() {
   el("try-demo").hidden = false;
   if (query.has("demo") || (!hasServer && !query.has("account"))) {
     el("demo-account").hidden = false;
-    status("Демо");
     return;
   }
   try {
     const { user } = await api("auth/me/");
     showWorkspace(user);
   } catch (error) {
-    if (error.status === 401) { status("На связи", true); showAccount(); }
-    else { status("Нет связи"); showAccount(hasServer ? error.message : "Для входа нужен работающий сервер."); }
+    if (error.status === 401) showAccount();
+    else showAccount(hasServer ? error.message : "Для входа нужен работающий сервер.");
   }
 }
 void start();

@@ -21,7 +21,7 @@ export function saveToken(value) {
   } catch { /* Keep the token in memory for the current page. */ }
 }
 
-export async function api(path, { method = "GET", data, signal } = {}) {
+export async function api(path, { method = "GET", data, signal, blob = false } = {}) {
   const headers = {};
   if (data !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = "Bearer " + token;
@@ -30,11 +30,12 @@ export async function api(path, { method = "GET", data, signal } = {}) {
     response = await fetch(origin + "/api/" + path, {
       method, headers, body: data === undefined ? undefined : JSON.stringify(data),
       credentials: origin ? "omit" : "same-origin", cache: "no-store",
-      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(10000)]) : AbortSignal.timeout(10000)
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000)
     });
   } catch {
     throw new ApiError(0, "Нет связи с сервером. Попробуйте ещё раз.");
   }
+  if (blob && response.ok) return response.blob();
   const body = await response.json().catch(() => null);
   if (!response.ok || !body) throw new ApiError(response.status, body?.error ?? "Сервер вернул неожиданный ответ.");
   return body;
