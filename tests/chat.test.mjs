@@ -298,3 +298,64 @@ test("Existing accounts keep private notes while legacy messages stay in the dat
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("Saved contacts open one private chat, with personal settings and history", async () => {
+  const host = await start({ databasePath: ":memory:" });
+  try {
+    async function register(name) {
+      const result = await call(host, "/api/auth/register/", {
+        body: { name, email: name + "@contacts.example.test", password: "example-2026" }
+      });
+      assert.equal(result.status, 201);
+      return {
+        id: result.result.user.id, code: result.result.user.inviteCode,
+        cookie: result.headers.get("set-cookie").split(";")[0]
+      };
+    }
+    const a = await register("Alice");
+    const b = await register("Bob");
+    const stranger = await register("Carol");
+    assert.equal((await call(host, "/api/contacts/open/", { ...a, body: { id: b.id } })).status, 404);
+    assert.equal((await call(host, "/api/contacts/", { ...a, body: { code: b.code, name: "Борис" } })).status, 201);
+    assert.equal((await call(host, "/api/contacts/", { ...a, body: { code: a.code } })).status, 404);
+    assert.deepEqual((await call(host, "/api/contacts/", a)).result.contacts.map(c=>c.name), ["Борис"]);
+    const opened = await Promise.all([1, 2].map(() => call(host, "/api/contacts/open/", { ...a, body: { id: b.id } })));
+    assert.equal(opened[0].status, 200);
+    assert.equal(opened[1].status, 200);
+    const chat = opened[0].result.chat;
+    assert.equal(opened[1].result.chat.id, chat.id);
+    assert.equal(chat.title, "Борис");
+    const chatRoute = "/api/chats/" + chat.id + "/";
+    const search = chatRoute + "search/?" + new URLSearchParams({ q: "пРИВЕТ" });
+    assert.equal((await call(host, chatRoute + "members/", { ...a, body: { code: stranger.code } })).status, 403);
+    assert.equal((await call(host, chatRoute + "messages/", { ...b, body: { text: "Привет из группы" } })).status, 201);
+    assert.equal((await call(host, search, stranger)).status, 404);
+    assert.equal((await call(host, search, a)).result.messages.length, 1);
+
+    const change = (account, action, value) => call(host, chatRoute + "settings/", { ...account, method: "PATCH", body: { action, value } });
+    assert.equal((await change(a, "favorite", true)).result.chat.favorite, 1);
+    assert.equal((await change(a, "theme", "ink")).result.chat.theme, "ink");
+    assert.equal((await change(a, "mute", true)).result.chat.muted, 1);
+    assert.equal((await change(b, "favorite", false)).result.chat.theme, "graphite");
+    assert.equal((await change(a, "block", true)).result.chat.blocked, 1);
+    assert.equal((await call(host, chatRoute + "messages/", { ...b, body: { text: "Блокировка" } })).status, 403);
+    assert.equal((await change(a, "block", false)).result.chat.blocked, 0);
+    assert.equal((await change(a, "clear")).status, 200);
+    assert.deepEqual((await call(host, search, a)).result.messages, []);
+    assert.deepEqual((await call(host, chatRoute + "messages/", a)).result.messages, []);
+    assert.equal((await call(host, search, b)).result.messages.length, 1);
+    assert.equal((await change(a, "hide")).result.chat, null);
+    assert.ok(!(await call(host, "/api/chats/", a)).result.chats.some(c => c.id === chat.id));
+    await call(host, chatRoute + "messages/", { ...b, body: { text: "После удаления" } });
+    assert.ok((await call(host, "/api/chats/", a)).result.chats.some(c => c.id === chat.id));
+    assert.deepEqual((await call(host, chatRoute + "messages/", a)).result.messages.map(m => m.text), ["После удаления"]);
+
+    const group = await call(host, "/api/chats/", { ...a, body: { title: "Команда", group: true, members: [b.id] } });
+    assert.equal(group.status, 201);
+    const members = await call(host, "/api/chats/" + group.result.chat.id + "/members/", b);
+    assert.deepEqual(members.result.members.map(person => person.id), [a.id, b.id]);
+    assert.equal((await call(host, "/api/chats/", { ...a, body: {
+      title: "Не контакт", group: true, members: [stranger.id]
+    } })).status, 404);
+  } finally { await host.stop(); }
+});

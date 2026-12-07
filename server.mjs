@@ -72,6 +72,7 @@ export async function makeChatServer({
 } = {}) {
   if (databasePath !== ":memory:") await mkdir(dirname(resolve(databasePath)), { recursive: true });
   const db = new DatabaseSync(databasePath);
+  db.function("casefold", { deterministic: true }, value => String(value ?? "").toLowerCase());
   try {
     db.exec("PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
     await migrate(db);

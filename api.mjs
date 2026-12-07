@@ -229,28 +229,130 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
       throw new HttpError(404, "Чат не найден.");
     }
     const chat = await one(`
-      SELECT id, title, owner_id AS ownerId, is_group AS isGroup FROM chats
-      WHERE id = ? AND (id = ? OR EXISTS (
-        SELECT 1 FROM chat_members WHERE chat_id = chats.id AND user_id = ?
-      ))`, chatId, homeChat(user), user.id);
+      SELECT c.id, c.title, c.owner_id AS ownerId, c.is_group AS isGroup, COALESCE(p.cleared_id, 0) AS clearedId
+      FROM chats c LEFT JOIN room_preferences p ON p.chat_id = c.id AND p.user_id = ?
+      WHERE c.id = ? AND (c.id = ? OR EXISTS (
+        SELECT 1 FROM chat_members WHERE chat_id = c.id AND user_id = ?
+      ))`, user.id, chatId, homeChat(user), user.id);
     if (!chat) throw new HttpError(404, "Чат не найден.");
     return chat;
   }
 
   async function listChats(user) {
     return all(`
-      SELECT c.id, c.title, c.owner_id AS ownerId, c.is_group AS isGroup, m.id AS lastId,
+      SELECT c.id, COALESCE(NULLIF(contact.alias, ''), peer.name, c.title) AS title,
+        peer.id AS peerId, peer.avatar AS peerAvatar, COALESCE(contact.blocked, 0) AS blocked,
+        c.owner_id AS ownerId, c.is_group AS isGroup, m.id AS lastId,
         COALESCE(NULLIF(m.text, ''), m.media_name) AS lastText, m.created_at AS lastAt,
+        COALESCE(p.favorite, 0) AS favorite, COALESCE(p.muted, 0) AS muted, COALESCE(p.theme, 'graphite') AS theme, COALESCE(p.cleared_id, 0) AS clearedId,
         (SELECT COUNT(*) FROM messages WHERE chat_id = c.id AND user_id <> ?
-          AND id > COALESCE(r.last_id, 0)) AS unread
-      FROM chats c LEFT JOIN messages m ON m.id = (
-        SELECT id FROM messages WHERE chat_id = c.id ORDER BY id DESC LIMIT 1
+          AND id > MAX(COALESCE(r.last_id, 0), COALESCE(p.cleared_id, 0))) AS unread
+      FROM chats c
+      LEFT JOIN room_preferences p ON p.chat_id = c.id AND p.user_id = ?
+      LEFT JOIN direct_pairs d ON d.chat_id = c.id
+      LEFT JOIN users peer ON peer.id = CASE WHEN d.first_id = ? THEN d.second_id ELSE d.first_id END
+      LEFT JOIN contacts contact ON contact.user_id = ? AND contact.target_id = peer.id
+      LEFT JOIN messages m ON m.id = (
+        SELECT id FROM messages WHERE chat_id = c.id AND id > COALESCE(p.cleared_id, 0) ORDER BY id DESC LIMIT 1
       )
       LEFT JOIN chat_reads r ON r.chat_id = c.id AND r.user_id = ?
-      WHERE c.id = ? OR (c.id <> 'general' AND c.id NOT LIKE 'notes-%' AND EXISTS (
-        SELECT 1 FROM chat_members WHERE chat_id = c.id AND user_id = ?
-      ))
-      ORDER BY (c.id = ?) DESC, COALESCE(m.created_at, c.created_at) DESC, c.id`, user.id, user.id, homeChat(user), user.id, homeChat(user));
+      WHERE (COALESCE(p.hidden, 0) = 0 OR m.id IS NOT NULL) AND
+        (c.id = ? OR (c.id <> 'general' AND c.id NOT LIKE 'notes-%' AND EXISTS (
+          SELECT 1 FROM chat_members WHERE chat_id = c.id AND user_id = ?
+        )))
+      ORDER BY (c.id = ?) DESC, favorite DESC, COALESCE(m.created_at, c.created_at) DESC, c.id`,
+      user.id, user.id, user.id, user.id, user.id, homeChat(user), user.id, homeChat(user));
+  }
+
+  const contactId = value => {
+    if (!Number.isSafeInteger(value) || value < 1) throw new HttpError(400, "Укажите контакт.");
+    return value;
+  };
+
+  function contacts(userId) {
+    return all(`
+      SELECT u.id, COALESCE(NULLIF(c.alias, ''), u.name) AS name, u.avatar, c.blocked
+      FROM contacts c JOIN users u ON u.id = c.target_id
+      WHERE c.user_id = ? AND c.saved = 1 ORDER BY casefold(COALESCE(NULLIF(c.alias, ''), u.name)), u.id`, userId);
+  }
+  async function saveContact(request, user) {
+    const { code, name } = await readJson(request);
+    if (!/^[a-f0-9]{12}$/i.test(clean(code))) throw new HttpError(400, "Введите код участника из его профиля.");
+    const person = await one("SELECT " + fields + " FROM users WHERE invite_code = ? AND id <> ?", clean(code).toLowerCase(), user.id);
+    if (!person) throw new HttpError(404, "Контакт не найден.");
+    const alias = clean(name);
+    if (alias.length > 32) throw new HttpError(400, "Имя контакта должно быть не длиннее 32 символов.");
+    await run(`INSERT INTO contacts (user_id, target_id, alias) VALUES (?, ?, ?)
+      ON CONFLICT(user_id, target_id) DO UPDATE SET saved = 1, alias = excluded.alias`, user.id, person.id, alias);
+    return { contact: { ...person, name: alias || person.name } };
+  }
+  async function assertUnblocked(a, b) {
+    const block = await one(`SELECT 1 FROM contacts WHERE blocked = 1
+      AND ((user_id = ? AND target_id = ?) OR (user_id = ? AND target_id = ?))`, a, b, b, a);
+    if (block) throw new HttpError(403, "Связь с этим контактом недоступна.");
+  }
+  function directPeer(chatId, userId) {
+    return one(`SELECT CASE WHEN first_id = ? THEN second_id ELSE first_id END AS id
+      FROM direct_pairs WHERE chat_id = ? AND (first_id = ? OR second_id = ?)`, userId, chatId, userId, userId);
+  }
+  async function openContact(request, user) {
+    const id = contactId((await readJson(request)).id);
+    const contact = await one("SELECT 1 FROM contacts WHERE user_id = ? AND target_id = ? AND saved = 1", user.id, id);
+    if (!contact) throw new HttpError(404, "Добавьте участника в контакты.");
+    const [first, second] = [Math.min(id, user.id), Math.max(id, user.id)];
+    const original = await one("SELECT chat_id AS id FROM direct_pairs WHERE first_id = ? AND second_id = ?", first, second);
+    let chatId = original?.id;
+    if (!chatId) {
+      await assertUnblocked(user.id, id);
+      const candidate = crypto.randomUUID();
+      const person = await one("SELECT name FROM users WHERE id = ?", id);
+      await db.batch([
+        stmt("INSERT INTO direct_pairs VALUES (?, ?, ?) ON CONFLICT(first_id, second_id) DO NOTHING", first, second, candidate),
+        stmt(`INSERT INTO chats (id, title, owner_id, created_at)
+          SELECT chat_id, ?, ?, ? FROM direct_pairs WHERE chat_id = ?`, person.name, user.id, new Date().toISOString(), candidate),
+        stmt(`INSERT INTO chat_members SELECT chat_id, first_id FROM direct_pairs WHERE chat_id = ?
+          UNION ALL SELECT chat_id, second_id FROM direct_pairs WHERE chat_id = ?`, candidate, candidate)
+      ]);
+      chatId = (await one("SELECT chat_id AS id FROM direct_pairs WHERE first_id = ? AND second_id = ?", first, second)).id;
+    }
+    await run("UPDATE room_preferences SET hidden = 0 WHERE user_id = ? AND chat_id = ?", user.id, chatId);
+    return { chat: (await listChats(user)).find(chat => chat.id === chatId) };
+  }
+
+  async function changeRoom(request, chat, user) {
+    const { action, value } = await readJson(request);
+    const keys = new Map([["mute", "muted"], ["favorite", "favorite"], ["theme", "theme"]]);
+    if (keys.has(action)) {
+      const field = keys.get(action);
+      const valid = action === "theme" ? ["graphite", "slate", "ink"].includes(value) : typeof value === "boolean";
+      if (!valid) throw new HttpError(400, "Неизвестный параметр чата.");
+      await run(`INSERT INTO room_preferences (user_id, chat_id, ${field}) VALUES (?, ?, ?)
+        ON CONFLICT(user_id, chat_id) DO UPDATE SET ${field} = excluded.${field}`,
+        user.id, chat.id, action === "theme" ? value : Number(value));
+    } else if (action === "block") {
+      const peer = await directPeer(chat.id, user.id);
+      if (!peer || typeof value !== "boolean") throw new HttpError(400, "Блокировка доступна в личной переписке.");
+      await run(`INSERT INTO contacts (user_id, target_id, saved, blocked) VALUES (?, ?, 0, ?)
+        ON CONFLICT(user_id, target_id) DO UPDATE SET blocked = excluded.blocked`, user.id, peer.id, Number(value));
+    } else if (action === "clear" || action === "hide") {
+      if (action === "hide" && isNotes(chat.id)) throw new HttpError(403, "Личные заметки нельзя убрать из списка.");
+      await run(`INSERT INTO room_preferences (user_id, chat_id, cleared_id, hidden)
+        VALUES (?, ?, COALESCE((SELECT MAX(id) FROM messages WHERE chat_id = ?), 0), ?)
+        ON CONFLICT(user_id, chat_id) DO UPDATE
+        SET cleared_id = MAX(cleared_id, excluded.cleared_id), hidden = excluded.hidden`,
+        user.id, chat.id, chat.id, Number(action === "hide"));
+    } else throw new HttpError(400, "Неизвестное действие.");
+    return { ok: true, chat: (await listChats(user)).find(item => item.id === chat.id) ?? null };
+  }
+
+  async function searchRoom(url, chat) {
+    const query = required(url.searchParams.get("q"), 100, "Введите запрос длиной до 100 символов.").toLowerCase();
+    const before = cursor(url.searchParams.get("before")) ?? Number.MAX_SAFE_INTEGER;
+    const items = await all(`SELECT ${entryFields} FROM messages m JOIN users u ON u.id = m.user_id
+      WHERE m.chat_id = ? AND m.id > ? AND m.id < ?
+        AND (instr(casefold(m.text), ?) > 0 OR instr(casefold(COALESCE(m.media_name, '')), ?) > 0)
+      ORDER BY m.id DESC LIMIT 41`, chat.id, chat.clearedId, before, query, query);
+    return { messages: items.slice(0, 40), more: items.length > 40 };
   }
 
   async function markRead(request, user) {
@@ -270,14 +372,22 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
 
   async function gallery(url, user) {
     const before = cursor(url.searchParams.get("before")) ?? Number.MAX_SAFE_INTEGER;
+    const chatId = url.searchParams.get("chat");
+    if (chatId) await requireChat(chatId, user);
     const items = await all(`
-      SELECT m.id, m.created_at AS createdAt, c.id AS chatId, c.title, ${mediaFields}
+      SELECT m.id, m.created_at AS createdAt, c.id AS chatId,
+        COALESCE(NULLIF(contact.alias, ''), peer.name, c.title) AS title, ${mediaFields}
       FROM messages m JOIN chats c ON c.id = m.chat_id
-      WHERE m.media_type IS NOT NULL AND m.id < ? AND (c.id = ? OR
+      LEFT JOIN room_preferences p ON p.chat_id = c.id AND p.user_id = ?
+      LEFT JOIN direct_pairs d ON d.chat_id = c.id
+      LEFT JOIN users peer ON peer.id = CASE WHEN d.first_id = ? THEN d.second_id ELSE d.first_id END
+      LEFT JOIN contacts contact ON contact.user_id = ? AND contact.target_id = peer.id
+      WHERE m.media_type IS NOT NULL AND m.id < ? AND m.id > COALESCE(p.cleared_id, 0)
+        AND (? IS NULL OR c.id = ?) AND (c.id = ? OR
         (c.id <> 'general' AND c.id NOT LIKE 'notes-%' AND EXISTS (
           SELECT 1 FROM chat_members WHERE chat_id = c.id AND user_id = ?
         )))
-      ORDER BY m.id DESC LIMIT 25`, before, homeChat(user), user.id);
+      ORDER BY m.id DESC LIMIT 25`, user.id, user.id, user.id, before, chatId, chatId, homeChat(user), user.id);
     return { items: items.slice(0, 24), more: items.length > 24 };
   }
 
@@ -285,10 +395,23 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
     const data = await readJson(request);
     const title = chatTitle(data.title);
     const chat = { id: crypto.randomUUID(), title, ownerId: userId, isGroup: data.group === true ? 1 : 0 };
+    let members = [];
+    if (data.members !== undefined) {
+      if (!chat.isGroup || !Array.isArray(data.members) || data.members.length > 50) {
+        throw new HttpError(400, "Можно выбрать до 50 контактов для группы.");
+      }
+      members = [...new Set(data.members.map(contactId))];
+      const saved = new Set((await contacts(userId)).filter(person => !person.blocked).map(person => person.id));
+      for (const id of members) {
+        if (!saved.has(id)) throw new HttpError(404, "Для группы можно выбрать сохранённые контакты.");
+        await assertUnblocked(userId, id);
+      }
+    }
     await db.batch([
       stmt("INSERT INTO chats (id, title, owner_id, created_at, is_group) VALUES (?, ?, ?, ?, ?)",
         chat.id, title, userId, new Date().toISOString(), chat.isGroup),
-      stmt("INSERT INTO chat_members VALUES (?, ?)", chat.id, userId)
+      stmt("INSERT INTO chat_members VALUES (?, ?)", chat.id, userId),
+      ...members.map(id => stmt("INSERT INTO chat_members VALUES (?, ?)", chat.id, id))
     ]);
     return chat;
   }
@@ -300,25 +423,28 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
       WHERE cm.chat_id = ? ORDER BY u.name COLLATE NOCASE, u.id`, chatId);
   }
 
-  async function addMember(request, chatId) {
+  async function addMember(request, chatId, user) {
     const code = clean((await readJson(request)).code).toLowerCase();
     if (!/^[a-f0-9]{12}$/.test(code)) throw new HttpError(400, "Введите 12 символов кода из профиля участника.");
+    const person = await one("SELECT id FROM users WHERE invite_code = ?", code);
+    if (!person) throw new HttpError(404, "Участник с таким кодом не найден.");
+    await assertUnblocked(user.id, person.id);
     const result = await one(`
       INSERT INTO chat_members (chat_id, user_id)
-      SELECT ?, id FROM users WHERE invite_code = ?
-      ON CONFLICT(chat_id, user_id) DO UPDATE SET user_id = excluded.user_id RETURNING user_id`, chatId, code);
+      VALUES (?, ?)
+      ON CONFLICT(chat_id, user_id) DO UPDATE SET user_id = excluded.user_id RETURNING user_id`, chatId, person.id);
     if (!result) throw new HttpError(404, "Участник с таким кодом не найден.");
     return one("SELECT " + fields + " FROM users WHERE id = ?", result.user_id);
   }
 
-  async function readHistory(url, chatId) {
+  async function readHistory(url, chat) {
     const after = cursor(url.searchParams.get("after"));
     const before = cursor(url.searchParams.get("before"));
     if (after !== null && before !== null) throw new HttpError(400, "Укажите только одну границу истории.");
-    const from = " FROM messages m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ?";
+    const from = " FROM messages m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ? AND m.id > ?";
     const items = after !== null
-      ? await all("SELECT " + entryFields + from + " AND m.id > ? ORDER BY m.id LIMIT 101", chatId, after)
-      : await all("SELECT " + entryFields + from + " AND m.id < ? ORDER BY m.id DESC LIMIT 101", chatId, before ?? Number.MAX_SAFE_INTEGER);
+      ? await all("SELECT " + entryFields + from + " AND m.id > ? ORDER BY m.id LIMIT 101", chat.id, chat.clearedId, after)
+      : await all("SELECT " + entryFields + from + " AND m.id < ? ORDER BY m.id DESC LIMIT 101", chat.id, chat.clearedId, before ?? Number.MAX_SAFE_INTEGER);
     const more = items.length > 100;
     const messages = items.slice(0, 100);
     return { messages: after === null ? messages.reverse() : messages, more };
@@ -326,6 +452,8 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
 
   async function saveMessage(request, chatId, user) {
     const data = await readJson(request, Math.ceil(mediaLimit / 3) * 4 + requestLimit);
+    const peer = await directPeer(chatId, user.id);
+    if (peer) await assertUnblocked(user.id, peer.id);
     let text;
     let forwardedFrom = null;
     let media = {};
@@ -334,10 +462,10 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
       if (typeof sourceId !== "string" || !/^[a-z0-9-]+$/.test(sourceId) || !Number.isSafeInteger(messageId) || messageId < 1) {
         throw new HttpError(400, "Укажите сообщение для пересылки.");
       }
-      await requireChat(sourceId, user);
+      const sourceChat = await requireChat(sourceId, user);
       const source = await one(`
         SELECT m.text, m.forwarded_from AS forwardedFrom, u.name AS author, ${mediaFields}, m.media_bytes AS bytes
-        FROM messages m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ? AND m.id = ?`, sourceId, messageId);
+        FROM messages m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ? AND m.id = ? AND m.id > ?`, sourceId, messageId, sourceChat.clearedId);
       if (!source) throw new HttpError(404, "Сообщение для пересылки не найдено.");
       text = source.text;
       forwardedFrom = source.forwardedFrom ?? source.author;
@@ -409,20 +537,25 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
         if (token) await run("DELETE FROM sessions WHERE token_hash = ?", digest(token));
         return reply(200, { ok: true }, { "Set-Cookie": cookie("", 0, secure) });
       }
-      const chatRoute = route.match(/^\/api\/chats\/([a-z0-9-]+)(?:\/(members|messages)(?:\/(\d+))?)?$/);
+      const chatRoute = route.match(/^\/api\/chats\/([a-z0-9-]+)(?:\/(members|messages|settings|search)(?:\/(\d+))?)?$/);
       const mediaRoute = route.match(/^\/api\/media\/([a-z0-9-]+)\/(\d+)$/);
-      if (!chatRoute && !mediaRoute && !["/api/auth/me", "/api/profile", "/api/chats", "/api/chats/read", "/api/messages", "/api/media"].includes(route)) {
+      if (!chatRoute && !mediaRoute && !["/api/auth/me", "/api/profile", "/api/chats", "/api/chats/read", "/api/messages", "/api/media", "/api/contacts", "/api/contacts/open"].includes(route)) {
         throw new HttpError(404, "Маршрут API не найден.");
       }
       const user = token && await one(`
         SELECT u.id, u.name, u.personal_mode AS personalMode FROM sessions s JOIN users u ON u.id = s.user_id
         WHERE s.token_hash = ? AND s.expires_at > ?`, digest(token), Date.now());
       if (!user) throw new HttpError(401, "Войдите в чат, чтобы продолжить.");
+      if (route === "/api/contacts") {
+        if (method === "GET") return reply(200, { contacts: await contacts(user.id) });
+        if (method === "POST") return reply(201, await saveContact(request, user));
+      }
+      if (route === "/api/contacts/open" && method === "POST") return reply(200, await openContact(request, user));
       if (method === "GET" && route === "/api/media") return reply(200, await gallery(url, user));
       if (method === "GET" && mediaRoute) {
         const [, chatId, id] = mediaRoute;
-        await requireChat(chatId, user);
-        const file = await one("SELECT media_type, media_bytes FROM messages WHERE chat_id = ? AND id = ?", chatId, cursor(id));
+        const chat = await requireChat(chatId, user);
+        const file = await one("SELECT media_type, media_bytes FROM messages WHERE chat_id = ? AND id = ? AND id > ?", chatId, cursor(id), chat.clearedId);
         if (!file?.media_type) throw new HttpError(404, "Вложение не найдено.");
         return new Response(file.media_bytes, { headers: { ...headers,
           "Content-Type": file.media_type, "Content-Disposition": "attachment" } });
@@ -445,26 +578,30 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
       if (chatRoute || route === "/api/messages") {
         const [, chatId, resource, id] = chatRoute ?? ["", homeChat(user), "messages"];
         const chat = await requireChat(chatId, user);
+        if (id === undefined && resource === "settings" && method === "PATCH") return reply(200, await changeRoom(request, chat, user));
+        if (id === undefined && resource === "search" && method === "GET") return reply(200, await searchRoom(url, chat));
         if (method === "GET" && resource === "members" && id === undefined) {
           return reply(200, { members: await listMembers(chatId) });
         }
         if (method === "POST" && resource === "members" && id === undefined) {
-          if (isNotes(chatId) || (user.personalMode && !chat.isGroup)) throw new HttpError(403, "В этом чате нельзя добавлять участников.");
+          if (isNotes(chatId) || await directPeer(chatId, user.id) || (user.personalMode && !chat.isGroup)) throw new HttpError(403, "В этом чате нельзя добавлять участников.");
           if (chat.ownerId !== user.id) throw new HttpError(403, "Добавлять участников может владелец чата.");
-          return reply(201, { member: await addMember(request, chatId) });
+          return reply(201, { member: await addMember(request, chatId, user) });
         }
         if (method === "PATCH" && !resource) {
-          if (isNotes(chatId)) throw new HttpError(403, "Название личных заметок нельзя изменить.");
+          if (isNotes(chatId) || await directPeer(chatId, user.id)) throw new HttpError(403, "Название этого чата нельзя изменить.");
           if (chat.ownerId !== user.id) throw new HttpError(403, "Переименовывать чат может его владелец.");
           const title = chatTitle((await readJson(request)).title);
           await run("UPDATE chats SET title = ? WHERE id = ?", title, chatId);
           return reply(200, { chat: { ...chat, title } });
         }
         if (resource === "messages") {
-          if (id === undefined && method === "GET") return reply(200, await readHistory(url, chatId));
+          if (id === undefined && method === "GET") return reply(200, await readHistory(url, chat));
           if (id === undefined && method === "POST") return reply(201, { message: await saveMessage(request, chatId, user) });
           if (id !== undefined && ["PATCH", "DELETE"].includes(method)) {
-            return reply(200, await changeMessage(request, chatId, user, cursor(id)));
+            const messageId = cursor(id);
+            if (messageId <= chat.clearedId) throw new HttpError(404, "Сообщение не найдено.");
+            return reply(200, await changeMessage(request, chatId, user, messageId));
           }
         }
       }

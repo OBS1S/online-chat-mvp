@@ -43,6 +43,13 @@
       "when": 1796068800005,
       "tag": "0005_chat_workspace",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1796068800006,
+      "tag": "0006_contacts_and_chat_settings",
+      "breakpoints": true
     }
   ]
 }
