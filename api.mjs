@@ -9,6 +9,11 @@ const mediaQuota = 64 * 1024 * 1024;
 const fields = "id, name, avatar";
 const mediaFields = "m.media_name AS mediaName, m.media_type AS mediaType";
 const entryFields = "m.id, m.text, m.created_at AS createdAt, m.updated_at AS updatedAt, u.id AS authorId, u.name AS author, m.forwarded_from AS forwardedFrom, " + mediaFields;
+const entrySelect = `SELECT ${entryFields}, quoted.id AS quoteId, quoted.text AS quoteText,
+  quoted.media_name AS quoteMediaName, qu.name AS quoteAuthor
+  FROM messages m JOIN users u ON u.id = m.user_id
+  LEFT JOIN messages quoted ON quoted.id = m.reply_to_id AND quoted.chat_id = m.chat_id AND quoted.id > ?
+  LEFT JOIN users qu ON qu.id = quoted.user_id`;
 const digest = value => createHash("sha256").update(value).digest("hex");
 const random = length => randomBytes(length).toString("hex");
 const clean = value => typeof value === "string" ? value.trim() : "";
@@ -20,6 +25,12 @@ class HttpError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+function messageEntry({ quoteId, quoteText, quoteMediaName, quoteAuthor, ...entry }) {
+  return { ...entry, replyTo: quoteId === null ? null : {
+    id: quoteId, text: quoteText, mediaName: quoteMediaName, author: quoteAuthor
+  } };
 }
 
 function required(value, max, message) {
@@ -349,11 +360,11 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
   async function searchRoom(url, chat) {
     const query = required(url.searchParams.get("q"), 100, "Введите запрос длиной до 100 символов.").toLowerCase();
     const before = cursor(url.searchParams.get("before")) ?? Number.MAX_SAFE_INTEGER;
-    const items = await all(`SELECT ${entryFields} FROM messages m JOIN users u ON u.id = m.user_id
+    const items = await all(`${entrySelect}
       WHERE m.chat_id = ? AND m.id > ? AND m.id < ?
         AND (instr(casefold(m.text), ?) > 0 OR instr(casefold(COALESCE(m.media_name, '')), ?) > 0)
-      ORDER BY m.id DESC LIMIT 41`, chat.id, chat.clearedId, before, query, query);
-    return { messages: items.slice(0, 40), more: items.length > 40 };
+      ORDER BY m.id DESC LIMIT 41`, chat.clearedId, chat.id, chat.clearedId, before, query, query);
+    return { messages: items.slice(0, 40).map(messageEntry), more: items.length > 40 };
   }
 
   async function markRead(request, user) {
@@ -442,21 +453,57 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
     const after = cursor(url.searchParams.get("after"));
     const before = cursor(url.searchParams.get("before"));
     if (after !== null && before !== null) throw new HttpError(400, "Укажите только одну границу истории.");
-    const from = " FROM messages m JOIN users u ON u.id = m.user_id WHERE m.chat_id = ? AND m.id > ?";
+    const from = entrySelect + " WHERE m.chat_id = ? AND m.id > ?";
     const items = after !== null
-      ? await all("SELECT " + entryFields + from + " AND m.id > ? ORDER BY m.id LIMIT 101", chat.id, chat.clearedId, after)
-      : await all("SELECT " + entryFields + from + " AND m.id < ? ORDER BY m.id DESC LIMIT 101", chat.id, chat.clearedId, before ?? Number.MAX_SAFE_INTEGER);
+      ? await all(from + " AND m.id > ? ORDER BY m.id LIMIT 101", chat.clearedId, chat.id, chat.clearedId, after)
+      : await all(from + " AND m.id < ? ORDER BY m.id DESC LIMIT 101", chat.clearedId, chat.id, chat.clearedId, before ?? Number.MAX_SAFE_INTEGER);
     const more = items.length > 100;
-    const messages = items.slice(0, 100);
-    return { messages: after === null ? messages.reverse() : messages, more };
+    const messages = items.slice(0, 100).map(messageEntry);
+    return { messages: after === null ? messages.reverse() : messages, more, pins: await pinnedMessages(chat) };
   }
 
-  async function saveMessage(request, chatId, user) {
+  async function pinnedMessages(chat) {
+    return all(`SELECT m.id, m.text, m.media_name AS mediaName, u.name AS author
+      FROM pinned_messages p JOIN messages m ON m.id = p.message_id JOIN users u ON u.id = m.user_id
+      WHERE m.chat_id = ? AND m.id > ? ORDER BY p.pinned_at DESC, m.id DESC`, chat.id, chat.clearedId);
+  }
+
+  async function setPin(request, chat, user, id) {
+    const peer = await directPeer(chat.id, user.id);
+    if (peer) await assertUnblocked(user.id, peer.id);
+    const { pinned } = await readJson(request);
+    if (typeof pinned !== "boolean") throw new HttpError(400, "Укажите, нужно ли закрепить сообщение.");
+    if (!await one("SELECT id FROM messages WHERE id = ? AND chat_id = ? AND id > ?", id, chat.id, chat.clearedId)) {
+      throw new HttpError(404, "Сообщение не найдено.");
+    }
+    if (!pinned) {
+      await run("DELETE FROM pinned_messages WHERE message_id = ?", id);
+    } else {
+      await run(`INSERT OR IGNORE INTO pinned_messages (message_id, pinned_at)
+        SELECT id, ? FROM messages WHERE id = ? AND chat_id = ?`, new Date().toISOString(), id, chat.id);
+    }
+    const pins = await pinnedMessages(chat);
+    if (pinned && !pins.some(entry => entry.id === id)) throw new HttpError(404, "Сообщение не найдено.");
+    return { pins };
+  }
+
+  async function readMessage(chat, id) {
+    const row = await one(entrySelect + " WHERE m.chat_id = ? AND m.id = ?", chat.clearedId, chat.id, id);
+    if (!row) throw new HttpError(404, "Сообщение не найдено.");
+    return messageEntry(row);
+  }
+
+  async function saveMessage(request, chat, user) {
+    const chatId = chat.id;
     const data = await readJson(request, Math.ceil(mediaLimit / 3) * 4 + requestLimit);
     const peer = await directPeer(chatId, user.id);
     if (peer) await assertUnblocked(user.id, peer.id);
     let text;
     let forwardedFrom = null;
+    const replyTo = data.replyToId ?? null;
+    if (replyTo !== null && (!Number.isSafeInteger(replyTo) || replyTo < 1 || data.forward !== undefined)) {
+      throw new HttpError(400, "Укажите сообщение для ответа.");
+    }
     let media = {};
     if (data.forward !== undefined) {
       const { chatId: sourceId, messageId } = data.forward ?? {};
@@ -478,17 +525,23 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
     const createdAt = new Date().toISOString();
     const { mediaName = null, mediaType = null, bytes = null } = media;
     const row = await one(`
-      INSERT INTO messages (chat_id, user_id, text, created_at, forwarded_from, media_name, media_type, media_bytes)
-      SELECT ?, ?, ?, ?, ?, ?, ?, ? WHERE ? = 0 OR ? + (
+      INSERT INTO messages (chat_id, user_id, text, created_at, forwarded_from, media_name, media_type, media_bytes, reply_to_id)
+      SELECT ?, ?, ?, ?, ?, ?, ?, ?, ? WHERE (? IS NULL OR EXISTS (
+        SELECT 1 FROM messages WHERE id = ? AND chat_id = ? AND id > ?
+      )) AND (? = 0 OR ? + (
         SELECT COALESCE(SUM(length(media_bytes)), 0) FROM messages WHERE user_id = ? AND media_type IS NOT NULL
-      ) <= ? RETURNING id`, chatId, user.id, text, createdAt, forwardedFrom,
-    mediaName, mediaType, bytes, bytes?.length ?? 0, bytes?.length ?? 0, user.id, mediaQuota);
+      ) <= ?) RETURNING id`, chatId, user.id, text, createdAt, forwardedFrom, mediaName, mediaType, bytes, replyTo,
+    replyTo, replyTo, chatId, chat.clearedId, bytes?.length ?? 0, bytes?.length ?? 0, user.id, mediaQuota);
+    if (!row && replyTo !== null && !await one("SELECT id FROM messages WHERE id = ? AND chat_id = ? AND id > ?", replyTo, chatId, chat.clearedId)) {
+      throw new HttpError(404, "Сообщение для ответа не найдено.");
+    }
     if (!row) throw new HttpError(413, "Занято 64 МБ вложений. Удалите ненужные файлы.");
-    return { id: row.id, text, createdAt, updatedAt: null, authorId: user.id, author: user.name, forwardedFrom, mediaName, mediaType };
+    return readMessage(chat, row.id);
   }
 
-  async function changeMessage(request, chatId, user, id) {
-    const current = await one("SELECT user_id AS owner, forwarded_from AS forwardedFrom, media_name AS mediaName, media_type AS mediaType FROM messages WHERE id = ? AND chat_id = ?", id, chatId);
+  async function changeMessage(request, chat, user, id) {
+    const chatId = chat.id;
+    const current = await one("SELECT user_id AS owner, forwarded_from AS forwardedFrom, media_type AS mediaType FROM messages WHERE id = ? AND chat_id = ?", id, chatId);
     if (!current) throw new HttpError(404, "Сообщение не найдено.");
     if (current.owner !== user.id) throw new HttpError(403, "Можно изменить только своё сообщение.");
     if (request.method === "DELETE") {
@@ -500,11 +553,10 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
     const value = (await readJson(request)).text;
     const text = current.mediaType && !clean(value) ? "" : messageText(value);
     const updatedAt = new Date().toISOString();
-    const row = await one("UPDATE messages SET text = ?, updated_at = ? WHERE id = ? AND chat_id = ? RETURNING created_at AS createdAt",
+    const row = await one("UPDATE messages SET text = ?, updated_at = ? WHERE id = ? AND chat_id = ? RETURNING id",
       text, updatedAt, id, chatId);
     if (!row) throw new HttpError(404, "Сообщение не найдено.");
-    return { message: { id, text, createdAt: row.createdAt, updatedAt, authorId: user.id, author: user.name,
-      mediaName: current.mediaName, mediaType: current.mediaType } };
+    return { message: await readMessage(chat, id) };
   }
 
   return async function handle(request, { address = "" } = {}) {
@@ -539,7 +591,7 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
         if (token) await run("DELETE FROM sessions WHERE token_hash = ?", digest(token));
         return reply(200, { ok: true }, { "Set-Cookie": cookie("", 0, secure) });
       }
-      const chatRoute = route.match(/^\/api\/chats\/([a-z0-9-]+)(?:\/(members|messages|settings|search)(?:\/(\d+))?)?$/);
+      const chatRoute = route.match(/^\/api\/chats\/([a-z0-9-]+)(?:\/(members|messages|settings|search|pins)(?:\/(\d+))?)?$/);
       const mediaRoute = route.match(/^\/api\/media\/([a-z0-9-]+)\/(\d+)$/);
       if (!chatRoute && !mediaRoute && !["/api/auth/me", "/api/profile", "/api/chats", "/api/chats/read", "/api/messages", "/api/media", "/api/contacts", "/api/contacts/open"].includes(route)) {
         throw new HttpError(404, "Маршрут API не найден.");
@@ -582,6 +634,10 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
         const chat = await requireChat(chatId, user);
         if (id === undefined && resource === "settings" && method === "PATCH") return reply(200, await changeRoom(request, chat, user));
         if (id === undefined && resource === "search" && method === "GET") return reply(200, await searchRoom(url, chat));
+        if (resource === "pins") {
+          if (id === undefined && method === "GET") return reply(200, { pins: await pinnedMessages(chat) });
+          if (id !== undefined && method === "PATCH") return reply(200, await setPin(request, chat, user, cursor(id)));
+        }
         if (method === "GET" && resource === "members" && id === undefined) {
           return reply(200, { members: await listMembers(chatId) });
         }
@@ -599,11 +655,11 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
         }
         if (resource === "messages") {
           if (id === undefined && method === "GET") return reply(200, await readHistory(url, chat));
-          if (id === undefined && method === "POST") return reply(201, { message: await saveMessage(request, chatId, user) });
+          if (id === undefined && method === "POST") return reply(201, { message: await saveMessage(request, chat, user) });
           if (id !== undefined && ["PATCH", "DELETE"].includes(method)) {
             const messageId = cursor(id);
             if (messageId <= chat.clearedId) throw new HttpError(404, "Сообщение не найдено.");
-            return reply(200, await changeMessage(request, chatId, user, messageId));
+            return reply(200, await changeMessage(request, chat, user, messageId));
           }
         }
       }

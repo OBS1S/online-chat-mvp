@@ -406,7 +406,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Успешный ответ"
+            "description": "История сообщений с полем replyTo и список закреплённых сообщений pins"
           },
           "401": {
             "description": "Требуется действующая сессия"
@@ -420,7 +420,7 @@
         }
       },
       "post": {
-        "summary": "Отправить или переслать сообщение",
+        "summary": "Отправить, переслать сообщение или ответить",
         "requestBody": {
           "required": true,
           "content": {
@@ -796,6 +796,108 @@
           }
         }
       ]
+    },
+    "/api/chats/{chatId}/pins/": {
+      "get": {
+        "summary": "Получить закреплённые сообщения",
+        "responses": {
+          "200": {
+            "description": "Список закреплённых сообщений",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinnedMessages"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "chatId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/chats/{chatId}/pins/{messageId}/": {
+      "patch": {
+        "summary": "Прикрепить или открепить сообщение",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pinned": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "pinned"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Список закреплённых сообщений",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinnedMessages"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Некорректный запрос"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "chatId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "messageId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ]
     }
   },
   "components": {
@@ -1019,7 +1121,21 @@
       "Message": {
         "anyOf": [
           {
-            "$ref": "#/components/schemas/Text"
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "replyToId": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "ID сообщения из того же чата, на которое отправляется ответ"
+              }
+            },
+            "required": [
+              "text"
+            ]
           },
           {
             "type": "object",
@@ -1056,6 +1172,11 @@
                   "type",
                   "content"
                 ]
+              },
+              "replyToId": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "ID сообщения из того же чата, на которое отправляется ответ"
               }
             },
             "required": [
@@ -1084,9 +1205,45 @@
             },
             "required": [
               "forward"
-            ]
+            ],
+            "not": {
+              "required": [
+                "replyToId"
+              ]
+            }
           }
         ]
+      },
+      "PinnedMessages": {
+        "type": "object",
+        "required": [
+          "pins"
+        ],
+        "properties": {
+          "pins": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "integer"
+                },
+                "author": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "mediaName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
       }
     }
   }

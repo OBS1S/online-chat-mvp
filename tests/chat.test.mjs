@@ -189,6 +189,21 @@ test("Existing groups and private lists retain their invitation rules", async ()
     assert.equal(copied.result.message.forwardedFrom, "Боб");
     assert.equal(copied.result.message.author, "Alice");
     assert.equal(copied.result.message.text, "Первый ответ");
+    const reply = await call(host, route + "messages/", { cookie: bob.cookie, body: { text: "Ответ себе", replyToId: message.id } });
+    assert.equal(reply.status, 201);
+    assert.equal(reply.result.message.replyTo.id, message.id);
+    assert.equal((await call(host, notesPath, { cookie: alice.cookie, body: { text: "Чужой чат", replyToId: message.id } })).status, 404);
+    const sameRoomForward = await call(host, route + "messages/", { cookie: alice.cookie, body: forward });
+    assert.equal(sameRoomForward.status, 201);
+    assert.equal(sameRoomForward.result.message.forwardedFrom, "Боб");
+    const pin = route + "pins/" + message.id + "/";
+    const pinChange = { method: "PATCH", body: { pinned: true } };
+    assert.equal((await call(host, pin, { cookie: outsider.cookie, ...pinChange })).status, 404);
+    assert.equal((await call(host, pin, { cookie: alice.cookie, ...pinChange })).result.pins[0].id, message.id);
+    assert.equal((await call(host, route + "messages/", { cookie: bob.cookie })).result.pins[0].id, message.id);
+    const unpinned = await call(host, pin, { cookie: bob.cookie, method: "PATCH", body: { pinned: false } });
+    assert.deepEqual(unpinned.result.pins, []);
+    assert.equal((await call(host, pin, { cookie: alice.cookie, ...pinChange })).status, 200);
     assert.equal((await call(host, notesPath + copied.result.message.id + "/", {
       cookie: alice.cookie, method: "PATCH", body: { text: "Подмена" }
     })).status, 403);
@@ -200,6 +215,11 @@ test("Existing groups and private lists retain their invitation rules", async ()
     const savedNotes = (await call(host, "/api/messages/", { cookie: alice.cookie })).result.messages;
     assert.deepEqual(savedNotes.map(entry => [entry.text, entry.forwardedFrom]), [["Первый ответ", "Боб"]]);
     assert.equal((await call(host, address, { cookie: bob.cookie, method: "DELETE" })).status, 200);
+    const afterDelete = (await call(host, route + "messages/", { cookie: alice.cookie })).result;
+    assert.deepEqual(afterDelete.pins, []);
+    assert.equal(afterDelete.messages.find(item => item.id === reply.result.message.id).replyTo, null);
+    assert.equal((await call(host, route + "messages/" + reply.result.message.id + "/", { cookie: bob.cookie, method: "DELETE" })).status, 200);
+    assert.equal((await call(host, route + "messages/" + sameRoomForward.result.message.id + "/", { cookie: alice.cookie, method: "DELETE" })).status, 200);
     assert.equal((await call(host, route + "messages/", { cookie: alice.cookie })).result.messages.length, 0);
     const next = await call(host, route + "messages/", { cookie: alice.cookie, body: { text: "Следующее сообщение" } });
     assert.ok(next.result.message.id > message.id);

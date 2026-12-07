@@ -1,4 +1,4 @@
-import { api, avatarData, chatWallpaper, hasServer, saveToken, wallpaperImage } from "./client.js";
+import { api, avatarData, chatWallpaper, demoHistory, hasServer, saveToken, wallpaperImage } from "./client.js";
 
 const el = id => document.getElementById(id);
 const clock = new Intl.DateTimeFormat("ru", { hour: "2-digit", minute: "2-digit" });
@@ -11,7 +11,8 @@ const state = {
   messages: new Map(), drafts: new Map(), attachments: new Map(), seen: new Map(), selected: new Set(),
   selecting: false, unreadOnly: false, preferences: {}, gallery: null,
   panels: [], view: "list", contacts: [], group: new Set(), groupPending: null, jump: false, edit: null, pending: null,
-  history: null, list: null, more: false, generation: 0, avatarVersion: 0
+  history: null, list: null, more: false, generation: 0, avatarVersion: 0,
+  reply: null, pins: [], pinVersion: 0, forward: null
 };
 const send = (path, method, data) => api(path, { method, data });
 const path = (chat, resource = "") => "chats/" + chat.id + "/" + resource;
@@ -35,11 +36,12 @@ const thumbnailObserver = new IntersectionObserver(items => {
 }, { rootMargin: "80px" });
 const thumbnails = new Map();
 let playing = null;
+const mediaBlob = entry => entry.mediaBlob ?? api(mediaPath(entry), { blob: true });
 
 async function loadThumbnail(image) {
   const generation = state.generation;
   try {
-    const blob = await api(image.dataset.file, { blob: true });
+    const blob = await mediaBlob(image.messageMedia);
     if (!image.isConnected || state.generation !== generation) return;
     const url = URL.createObjectURL(blob);
     thumbnails.set(image, url);
@@ -67,7 +69,7 @@ function fileButton(entry) {
   } else {
     const image = new Image();
     image.alt = "";
-    image.dataset.file = mediaPath(entry);
+    image.messageMedia = entry;
     queuedThumbnails.add(image);
     thumbnailObserver.observe(image);
     control.append(image);
@@ -84,7 +86,7 @@ async function openMediaFile(entry) {
   el("media-player").replaceChildren(label("p", "Загружаем файл…", "hint"));
   openPanel("media-dialog");
   try {
-    const blob = await api(mediaPath(entry), { blob: true });
+    const blob = await mediaBlob(entry);
     if (playing !== marker || !panelIs("media-dialog")) return;
     marker.url = URL.createObjectURL(blob);
     const player = document.createElement(isVideo(entry) ? "video" : "img");
@@ -122,6 +124,7 @@ function paintPanel(focusId) {
   }
 }
 function leavePanel(id) {
+  if (id === "forward-dialog") state.forward = null;
   if (id === "media-dialog") {
     if (playing?.url) URL.revokeObjectURL(playing.url);
     playing = null;
@@ -173,7 +176,7 @@ async function loadGallery(append = false) {
     const params = new URLSearchParams();
     if (previous) params.set("before", previous);
     if (state.galleryChat) params.set("chat", state.galleryChat);
-    const {items, more} = state.demo ? {items: [], more: false} : await api("media/?" + params);
+    const {items, more} = state.demo ? demoMedia(state.galleryChat, previous) : await api("media/?" + params);
     if (state.gallery !== marker) return;
     for (const entry of items) {
       const row = label("li", "", "media-card");
@@ -237,7 +240,7 @@ async function markChats(chats, explicit = false) {
 }
 function markVisible(id, items) {
   const lastId = items.at(-1)?.id;
-  if (!lastId || notesId(id) || document.hidden || state.jump ||
+  if (!lastId || state.demo || notesId(id) || document.hidden || state.jump ||
     (mobile.matches && el("workspace").dataset.view !== "chat") || lastId <= (state.seen.get(id) ?? 0)) return;
   state.seen.set(id, lastId);
   void markChats([{id, lastId}]);
@@ -379,6 +382,9 @@ function showAccount(message = "") {
   state.contacts = [];
   state.groupPending = null;
   state.search = state.jumpRequest = null;
+  state.reply = null;
+  setPins([]);
+  closeMessageMenu();
   returnToChats("list");
   setRoomMenu(false);
   state.history?.abort();
@@ -413,7 +419,6 @@ function showWorkspace(user) {
   el("profile").hidden = state.demo;
   el("create").hidden = state.demo;
   el("new-group").hidden = state.demo;
-  el("attach").hidden = state.demo;
   returnToChats("list");
   changeFilter(false);
   state.preferences = readPreferences();
@@ -516,6 +521,9 @@ function updateComposer() {
   el("send").disabled = Boolean(state.pending) || (!input.value.trim() && !file && !state.edit?.mediaType);
   el("send").textContent = state.edit ? "Сохранить" : "Отправить";
   el("editing").hidden = !state.edit;
+  el("replying").hidden = Boolean(state.edit) || !state.reply;
+  el("reply-author").textContent = state.reply ? "Ответ · " + state.reply.author : "";
+  el("reply-preview").textContent = state.reply ? messagePreview(state.reply) : "";
 }
 function stopEdit() {
   state.edit = null;
@@ -525,15 +533,21 @@ function stopEdit() {
 function selectChat(chat, focus = false) {
   returnToChats("chat");
   setRoomMenu(false);
+  closeMessageMenu();
   if (chat.id !== state.chat?.id || state.jump) {
     state.history?.abort();
     state.history = state.pending = null;
     state.chat = chat;
     refreshWallpaper();
     state.jump = false;
+    state.jumpRequest = null;
     el("room-latest").hidden = true;
     state.messages = new Map();
     state.more = false;
+    state.reply = null;
+    setPins([]);
+    showPinList(false);
+    errorAt("message-action-error");
     stopEdit();
     roomHeading();
     errorAt("send-error");
@@ -545,7 +559,6 @@ function selectChat(chat, focus = false) {
     el("loading").hidden = true;
   }
   el("room").hidden = false;
-  el("room-search").hidden = el("room-menu-toggle").hidden = state.demo;
   el("no-chat").hidden = true;
   roomHeading();
   renderChats();
@@ -557,7 +570,159 @@ function showHistoryError(message = "") {
   el("history-error").hidden = !message;
   el("history-error-text").textContent = message;
 }
+const messagePreview = entry => entry.text || entry.mediaName || "Вложение";
+const quote = ({id, author, text, mediaName}) => ({id, author, text, mediaName});
+const iconPaths = {
+  more: "m5 7 4 4 4-4",
+  copy: "M6 13H4.5a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1H12a1 1 0 0 1 1 1V5M7 6.5a1 1 0 0 1 1-1h6.5a1 1 0 0 1 1 1V15a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1Z",
+  forward: "m10.5 3 6 6-6 6v-4c-4 0-7.5 1-9 4 0-6 3.5-9 9-9Z",
+  reply: "m7.5 3-6 6 6 6v-4c4 0 7.5 1 9 4 0-6-3.5-9-9-9Z",
+  edit: "m3 12.5-.8 3.3 3.3-.8 9.2-9.2a1.8 1.8 0 0 0-2.5-2.5ZM10.8 4.7l2.5 2.5",
+  pin: "m12 2 4 4-3 1-2 2v3l-1.6 1.6-5-5L6 7h3l2-2 1-3ZM2 16l5-5",
+  delete: "M2.5 4.5h13M6 4.5V3a.8.8 0 0 1 .8-.8h4.4a.8.8 0 0 1 .8.8v1.5M4 4.5l1 10.7a.8.8 0 0 0 .8.8h6.4a.8.8 0 0 0 .8-.8l1-10.7M7.2 7.5v5.3m3.6-5.3v5.3"
+};
+function messageIcon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 18 18");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "1.35");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const shape = document.createElementNS(ns, "path");
+  shape.setAttribute("d", iconPaths[name]);
+  svg.append(shape);
+  return svg;
+}
+const messageMenu = label("div", "", "message-menu");
+messageMenu.id = "message-menu";
+messageMenu.popover = "manual";
+messageMenu.setAttribute("role", "group");
+messageMenu.setAttribute("aria-label", "Действия с сообщением");
+document.body.append(messageMenu);
+let menuAnchor = null;
+function closeMessageMenu(focus = false) {
+  if (!menuAnchor) return;
+  const anchor = menuAnchor;
+  menuAnchor = null;
+  messageMenu.hidePopover();
+  anchor.setAttribute("aria-expanded", "false");
+  if (focus) anchor.focus({preventScroll:true});
+}
+function openMessageMenu(entry, anchor, point) {
+  if (menuAnchor === anchor && !point) { closeMessageMenu(true); return; }
+  closeMessageMenu();
+  const chat = state.chat;
+  const mine = entry.authorId === state.user.id;
+  const pinned = state.pins.some(item => item.id === entry.id);
+  const actions = [
+    ["copy", "Копировать", async () => {
+      try {
+        await navigator.clipboard.writeText(messagePreview(entry));
+        el("announce").textContent = "Скопировано.";
+      } catch {
+        if (state.chat?.id === chat.id) errorAt("message-action-error", "Не удалось скопировать сообщение.");
+      }
+    }],
+    ["forward", "Переслать", () => openForward(entry)],
+    ["reply", "Ответить", () => {
+      stopEdit();
+      state.reply = quote(entry);
+      errorAt("send-error");
+      updateComposer();
+      el("message").focus();
+    }, !chat.blocked],
+    ["edit", "Изменить", () => {
+      state.edit = entry;
+      el("message").value = entry.text;
+      errorAt("send-error");
+      updateComposer();
+      el("message").focus();
+    }, mine && !entry.forwardedFrom && !chat.blocked],
+    ["pin", pinned ? "Открепить" : "Прикрепить", () => void changePin(chat, entry, !pinned), !chat.blocked],
+    ["delete", "Удалить", () => {
+      el("delete-dialog").dataset.message = entry.id;
+      errorAt("delete-error");
+      openPanel("delete-dialog");
+    }, mine]
+  ];
+  messageMenu.replaceChildren(...actions.filter(action => action[3] !== false).map(([name, text, run]) => {
+    const control = button("", () => {
+      closeMessageMenu(true);
+      errorAt("message-action-error");
+      void run();
+    }, name === "delete" ? "plain danger" : "plain");
+    control.append(messageIcon(name), label("span", text));
+    return control;
+  }));
+  menuAnchor = anchor;
+  anchor.setAttribute("aria-expanded", "true");
+  messageMenu.showPopover();
+  const rect = anchor.getBoundingClientRect();
+  const left = point?.x ?? rect.right - messageMenu.offsetWidth;
+  const top = point?.y ?? rect.bottom + 5;
+  messageMenu.style.left = Math.max(8, Math.min(left, window.innerWidth - messageMenu.offsetWidth - 8)) + "px";
+  messageMenu.style.top = Math.max(8, Math.min(top, window.innerHeight - messageMenu.offsetHeight - 8)) + "px";
+  messageMenu.querySelector("button").focus({preventScroll:true});
+}
+messageMenu.addEventListener("keydown", event => {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  const buttons = [...messageMenu.querySelectorAll("button")];
+  const index = buttons.indexOf(document.activeElement);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1
+    : (index + (event.key === "ArrowDown" ? 1 : -1) + buttons.length) % buttons.length;
+  event.preventDefault();
+  buttons[next].focus();
+});
+document.addEventListener("focusin", event => {
+  if (menuAnchor && !messageMenu.contains(event.target) && event.target !== menuAnchor) closeMessageMenu();
+});
+el("timeline").addEventListener("scroll", () => closeMessageMenu());
+window.addEventListener("resize", () => closeMessageMenu());
+
+function showPinList(open) {
+  el("pins-toggle").setAttribute("aria-expanded", String(open));
+  el("pinned-list").hidden = !open;
+}
+function setPins(pins) {
+  if (JSON.stringify(pins) === JSON.stringify(state.pins)) return;
+  state.pins = pins;
+  el("pinned").hidden = pins.length === 0;
+  if (!pins.length) showPinList(false);
+  el("pins-title").textContent = pins.length === 1 ? "Закреплённое сообщение" : "Закреплённые сообщения · " + pins.length;
+  el("pins-preview").textContent = pins[0] ? messagePreview(pins[0]) : "";
+  const chat = state.chat;
+  replace(el("pinned-list"), pins.map(entry => {
+    const item = label("li", "");
+    const jump = button("", () => void jumpToMessage(chat, entry.id), "settings-link truncate", "pin:" + entry.id);
+    jump.append(label("strong", entry.author), label("small", messagePreview(entry)));
+    item.append(jump);
+    return item;
+  }));
+}
+el("pins-toggle").addEventListener("click", () => showPinList(el("pinned-list").hidden));
+async function changePin(chat, entry, pinned) {
+  const generation = state.generation;
+  const version = ++state.pinVersion;
+  try {
+    const { pins } = state.demo ? changeDemoPin(chat, entry, pinned)
+      : await send(path(chat, "pins/" + entry.id + "/"), "PATCH", { pinned });
+    if (state.generation !== generation || state.chat?.id !== chat.id || state.pinVersion !== version) return;
+    state.history?.abort();
+    state.history = null;
+    el("loading").hidden = true;
+    el("older").disabled = false;
+    setPins(pins);
+    el("announce").textContent = pinned ? "Сообщение закреплено." : "Сообщение откреплено.";
+  } catch (error) {
+    if (state.generation === generation && state.chat?.id === chat.id) report("message-action-error", error);
+  }
+}
+
 function messageRow(entry) {
+  const chat = state.chat;
   const mine = entry.authorId === state.user?.id;
   const row = label("li", "", mine ? "message mine" : "message");
   row.dataset.messageId = entry.id;
@@ -565,32 +730,35 @@ function messageRow(entry) {
   const head = label("div", "", "message-head");
   const time = label("time", clock.format(new Date(entry.createdAt)));
   time.dateTime = entry.createdAt;
-  if (state.demo && !mine) head.append(avatar({name:entry.author, avatar:state.chat.peerAvatar}));
+  if (!mine && chat.peerId === entry.authorId) head.append(avatar({name:entry.author, avatar:chat.peerAvatar}));
   head.append(label("strong", mine ? state.user.name : entry.author), time);
   article.append(head);
   if (entry.forwardedFrom) {
     article.append(label("span", "Переслано от " + entry.forwardedFrom, "forwarded-label"));
   }
-  if (entry.mediaType) article.append(fileButton({ ...entry, chatId: state.chat.id }));
+  if (entry.replyTo) {
+    const quoted = button("", () => void jumpToMessage(chat, entry.replyTo.id), "plain message-quote", "quote:" + entry.id);
+    const preview = label("span", "", "truncate");
+    preview.append(label("strong", entry.replyTo.author), label("small", messagePreview(entry.replyTo)));
+    quoted.append(preview);
+    article.append(quoted);
+  }
+  if (entry.mediaType) article.append(fileButton({ ...entry, chatId: chat.id }));
   if (entry.text) article.append(label("p", entry.text));
   if (entry.updatedAt) article.append(label("small", "изменено", "muted"));
-  if (!state.demo) {
-    const actions = label("div", "", "message-actions");
-    actions.append(button("Переслать", () => openForward(entry), "plain", "forward:" + entry.id));
-    if (mine && !entry.forwardedFrom) actions.append(button("Изменить", () => {
-      state.edit = entry;
-      el("message").value = entry.text;
-      errorAt("send-error");
-      updateComposer();
-      el("message").focus();
-    }, "plain", "edit:" + entry.id));
-    if (mine) actions.append(button("Удалить", () => {
-      el("delete-dialog").dataset.message = entry.id;
-      errorAt("delete-error");
-      openPanel("delete-dialog");
-    }, "plain", "delete:" + entry.id));
-    article.append(actions);
-  }
+  const actions = button("", () => openMessageMenu(entry, actions), "plain message-trigger", "actions:" + entry.id);
+  actions.setAttribute("aria-label", "Действия с сообщением");
+  actions.setAttribute("aria-controls", messageMenu.id);
+  actions.setAttribute("aria-expanded", "false");
+  actions.append(messageIcon("more"));
+  article.addEventListener("contextmenu", event => {
+    if (event.target.closest("a, video") || !document.getSelection().isCollapsed) return;
+    event.preventDefault();
+    const point = event.detail || event.clientX || event.clientY ? {x:event.clientX, y:event.clientY} : undefined;
+    if (!point && menuAnchor === actions) return;
+    openMessageMenu(entry, actions, point);
+  });
+  article.append(actions);
   row.append(article);
   return row;
 }
@@ -601,6 +769,7 @@ function drawMessages(scroll = "", changed = true) {
   const nearBottom = height - timeline.clientHeight - top < 90;
   const entries = [...state.messages.values()].sort((a, b) => a.id - b.id);
   if (changed) {
+    closeMessageMenu(messageMenu.contains(document.activeElement));
     const rows = [];
     let lastDay;
     for (const entry of entries) {
@@ -620,8 +789,7 @@ async function refreshHistory(mode = "") {
   const chat = state.chat;
   if (!chat || state.history || state.pending || (state.jump && mode !== "older")) return;
   if (state.demo) {
-    const items = state.demoMessages.get(chat.id) ?? [];
-    state.messages = new Map(items.map(item => [item.id, item]));
+    loadDemoChat(chat);
     drawMessages("end");
     return;
   }
@@ -645,9 +813,10 @@ async function refreshHistory(mode = "") {
     if (mode === "older" || !data.more || before === null || before >= first) state.more = data.more;
     const changed = updated.size !== state.messages.size || [...updated].some(([id, entry]) => {
       const previous = state.messages.get(id);
-      return !previous || previous.text !== entry.text || previous.author !== entry.author || previous.updatedAt !== entry.updatedAt;
+      return !previous || JSON.stringify(previous) !== JSON.stringify(entry);
     });
     state.messages = updated;
+    setPins(data.pins ?? []);
     el("loading").hidden = true;
     showHistoryError();
     drawMessages(mode === "older" ? "older" : mode === "initial" ? "end" : "", changed || mode === "initial");
@@ -688,42 +857,66 @@ function openTitle(chat) {
   el("title-input").focus();
 }
 function openForward(entry) {
-  const dialog = el("forward-dialog");
-  dialog.dataset.source = state.chat.id;
-  dialog.dataset.message = entry.id;
-  const select = el("forward-to");
-  select.replaceChildren(...state.chats.map(chat => {
-    const option = label("option", chat.title);
-    option.value = chat.id;
-    return option;
-  }));
+  state.forward = {source:state.chat.id, entry, destination:null, pending:false};
+  el("forward-query").value = "";
   errorAt("forward-error");
-  openPanel("forward-dialog");
-  select.focus();
+  renderForward();
+  openPanel("forward-dialog", "forward-query");
 }
-busy(el("forward-form"), async () => {
-  const dialog = el("forward-dialog");
+function renderForward() {
+  const forward = state.forward;
+  if (!forward) return;
+  const query = el("forward-query").value.trim().toLocaleLowerCase("ru");
+  const chats = state.chats.filter(chat => chat.title.toLocaleLowerCase("ru").includes(query));
+  el("forward-empty").hidden = chats.length > 0;
+  el("forward-form").querySelector('[type="submit"]').disabled = !forward.destination || forward.pending;
+  replace(el("forward-chats"), chats.map(chat => {
+    const row = label("li", "");
+    const item = button("", () => {
+      forward.destination = chat.id;
+      renderForward();
+    }, "settings-link", "forward-to:" + chat.id);
+    item.disabled = Boolean(chat.blocked) || forward.pending;
+    item.setAttribute("aria-pressed", String(forward.destination === chat.id));
+    const caption = label("span", "", "truncate");
+    caption.append(label("strong", chat.title));
+    if (chat.id === forward.source) caption.append(label("small", "Текущий чат"));
+    item.append(avatar({name:chat.title, avatar:chat.peerAvatar}), caption);
+    row.append(item);
+    return row;
+  }));
+}
+el("forward-query").addEventListener("input", renderForward);
+el("forward-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const forward = state.forward;
+  if (!forward || forward.pending) return;
   const generation = state.generation;
-  const destination = state.chats.find(chat => chat.id === el("forward-to").value);
-  if (!destination) return;
+  const destination = state.chats.find(chat => chat.id === forward.destination);
+  if (!destination || destination.blocked) return;
+  forward.pending = true;
+  renderForward();
   errorAt("forward-error");
   try {
-    const { message } = await send(path(destination, "messages/"), "POST", {
-      forward: { chatId: dialog.dataset.source, messageId: Number(dialog.dataset.message) }
+    const { message } = state.demo ? {message:forwardDemoMessage(destination, forward)}
+      : await send(path(destination, "messages/"), "POST", {
+      forward: { chatId: forward.source, messageId: forward.entry.id }
     });
     if (state.generation !== generation) return;
-    if (panelIs("forward-dialog")) closePanel();
-    selectChat(destination, true);
-    state.history?.abort();
-    state.history = null;
-    el("loading").hidden = true;
-    state.messages.set(message.id, message);
-    drawMessages("end");
+    if (state.forward === forward && panelIs("forward-dialog")) {
+      selectChat(destination, true);
+    }
+    if (state.chat?.id === destination.id) {
+      state.messages.set(message.id, message);
+      drawMessages("end");
+    }
     el("announce").textContent = "Сообщение переслано.";
-    void refreshHistory();
     void refreshChats();
   } catch (error) {
-    if (state.generation === generation) report("forward-error", error);
+    if (state.generation === generation && state.forward === forward) report("forward-error", error);
+  } finally {
+    forward.pending = false;
+    if (state.forward === forward) renderForward();
   }
 });
 const narrowDetails = matchMedia("(max-width: 1000px)");
@@ -740,7 +933,8 @@ el("info-dialog").querySelector("[data-close-details]").addEventListener("click"
 
 async function updateMembers(chat) {
   if (notesId(chat.id)) return;
-  const { members } = await api(path(chat, "members/"));
+  const { members } = state.demo ? {members:[{id:chat.peerId, name:chat.title, avatar:chat.peerAvatar}, state.user]}
+    : await api(path(chat, "members/"));
   if (detailsChat !== chat.id) return;
   el("members").replaceChildren(...members.map(user => {
     const row = label("li", "");
@@ -813,13 +1007,15 @@ el("menu-logout").addEventListener("click", async () => {
 menuToggle.addEventListener("click", () => setMenu(el("chat-menu").hidden));
 el("chat-menu").addEventListener("click", event => { if (event.target.closest("button")) setMenu(false); });
 document.addEventListener("pointerdown", event => {
+  if (menuAnchor && !messageMenu.contains(event.target) && !menuAnchor.contains(event.target)) closeMessageMenu();
   if (!event.target.closest(".inbox-tools")) setMenu(false);
   if (!event.target.closest(".room-tools")) setRoomMenu(false);
   if (state.user) prepareSound();
 });
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
-  if (!el("chat-menu").hidden) { setMenu(false); menuToggle.focus(); }
+  if (menuAnchor) closeMessageMenu(true);
+  else if (!el("chat-menu").hidden) { setMenu(false); menuToggle.focus(); }
   else if (!el("room-menu").hidden) { setRoomMenu(false); roomMenu.focus(); }
   else if (detailsChat && !currentPanel()) closeDetails(true);
   else if (currentPanel()) closePanel();
@@ -968,6 +1164,11 @@ for (const node of document.querySelectorAll("[data-close]")) node.addEventListe
 el("retry").addEventListener("click", () => void refreshHistory("initial"));
 el("older").addEventListener("click", () => void refreshHistory("older"));
 el("cancel-edit").addEventListener("click", stopEdit);
+el("cancel-reply").addEventListener("click", () => {
+  state.reply = null;
+  updateComposer();
+  el("message").focus();
+});
 el("message").addEventListener("input", () => {
   if (!state.edit) state.drafts.set(state.chat.id, el("message").value);
   updateComposer();
@@ -985,6 +1186,7 @@ el("composer").addEventListener("submit", async event => {
   const initial = input.value;
   const text = initial.trim();
   const edit = state.edit;
+  const replyTo = edit ? null : state.reply;
   const file = edit ? null : state.attachments.get(chat?.id);
   if (!chat || chat.blocked || (!text && !file && !edit?.mediaType) || state.pending) return;
   const generation = state.generation;
@@ -996,27 +1198,16 @@ el("composer").addEventListener("submit", async event => {
   updateComposer();
   try {
     let entry;
-    let response;
     if (state.demo) {
-      const history = state.demoMessages.get(chat.id);
-      const id = Math.max(Date.now(), (history.at(-1)?.id ?? 0) + 1);
-      entry = { id, authorId: state.user.id, author: state.user.name, text, createdAt: new Date().toISOString() };
-      history.push(entry);
-      if (chat.id === state.demoScenario.chat.id) {
-        response = { id:id + 1, authorId:chat.peerId, author:chat.title, text:state.demoScenario.reply, createdAt:entry.createdAt };
-        history.push(response);
-      }
-      if (history.length > 100) history.splice(0, history.length - 100);
-      try {
-        localStorage.setItem(demoMessagesKey(chat), JSON.stringify(history));
-      } catch { /* The message is still available in the current page. */ }
+      entry = saveDemoMessage(chat, {text, replyToId:replyTo?.id, mediaBlob:file, mediaName:file?.name, mediaType:file?.type}, edit);
     } else {
       const resource = "messages/" + (edit ? edit.id + "/" : "");
       const data = file ? { text, media: await mediaData(file) } : { text };
+      if (replyTo) data.replyToId = replyTo.id;
       if (state.generation !== generation) return;
       entry = (await send(path(chat, resource), edit ? "PATCH" : "POST", data)).message;
-      if (file && state.generation === generation && state.attachments.get(chat.id) === file) state.attachments.delete(chat.id);
     }
+    if (file && state.generation === generation && state.attachments.get(chat.id) === file) state.attachments.delete(chat.id);
     if (state.pending !== marker) {
       if (state.generation !== generation) return;
       if (!edit && state.drafts.get(chat.id) === initial) state.drafts.delete(chat.id);
@@ -1024,19 +1215,14 @@ el("composer").addEventListener("submit", async event => {
       return;
     }
     state.messages.set(entry.id, entry);
-    if (state.demo) {
-      state.messages = new Map(state.demoMessages.get(chat.id).map(item => [item.id, item]));
-    }
+    if (state.demo) loadDemoChat(chat);
     if (edit && state.edit?.id === edit.id && input.value === initial) stopEdit();
     if (!edit && input.value === initial) { state.drafts.delete(chat.id); input.value = ""; }
+    if (replyTo && state.reply === replyTo) state.reply = null;
     drawMessages(edit ? "" : "end");
     el("announce").textContent = edit ? "Сообщение изменено." : "Сообщение отправлено.";
-    if (!state.demo) void refreshChats();
-    else {
-      chat.lastText = response?.text ?? text;
-      chat.lastAt = entry.createdAt;
-      renderChats();
-    }
+    void refreshChats();
+    if (edit && !state.demo) setPins(state.pins.map(pin => pin.id === entry.id ? quote(entry) : pin));
   } catch (error) {
     if (state.pending === marker) report("send-error", error);
   } finally {
@@ -1045,19 +1231,27 @@ el("composer").addEventListener("submit", async event => {
 });
 busy(el("delete-form"), async () => {
   const chat = state.chat;
+  const generation = state.generation;
   const id = Number(el("delete-dialog").dataset.message);
   errorAt("delete-error");
   try {
-    await api(path(chat, "messages/" + id + "/"), { method: "DELETE" });
-    if (chat.id !== state.chat?.id) return;
+    if (state.demo) deleteDemoMessage(chat, id);
+    else await api(path(chat, "messages/" + id + "/"), { method: "DELETE" });
+    if (state.generation !== generation || chat.id !== state.chat?.id) return;
     state.history?.abort();
     state.history = null;
     state.messages.delete(id);
+    for (const [key, entry] of state.messages) {
+      if (entry.replyTo?.id === id) state.messages.set(key, {...entry, replyTo:null});
+    }
+    if (state.reply?.id === id) { state.reply = null; updateComposer(); }
+    setPins(state.pins.filter(entry => entry.id !== id));
+    if (state.demo) loadDemoChat(chat);
     if (state.edit?.id === id) stopEdit();
     if (panelIs("delete-dialog")) closePanel();
     drawMessages();
     void refreshChats();
-  } catch (error) { report("delete-error", error); }
+  } catch (error) { if (state.generation === generation) report("delete-error", error); }
 });
 
 function renderContacts() {
@@ -1182,11 +1376,16 @@ function setRoomMenu(open) {
   roomMenu.setAttribute("aria-expanded", String(open));
 }
 function closeRoom() {
+  closeMessageMenu();
   state.history?.abort();
   state.history = state.pending = null;
   state.chat = null;
   refreshWallpaper();
   state.jump = false;
+  state.reply = null;
+  state.jumpRequest = null;
+  showPinList(false);
+  setPins([]);
   state.messages.clear();
   replace(el("messages"), []);
   releaseThumbnails();
@@ -1209,7 +1408,7 @@ function displayPreferences(mode = "all") {
   syncWallpaperControls();
   openPanel("room-preferences-panel");
 }
-const wallpaperKey = () => state.user && !state.demo && state.chat ? state.user.id + ":" + state.chat.id : null;
+const wallpaperKey = () => state.user && state.chat ? (state.demo ? "demo" : state.user.id) + ":" + state.chat.id : null;
 let wallpaperURL = "";
 let wallpaperVersion = 0;
 let wallpaperBusy = false;
@@ -1270,7 +1469,8 @@ el("wallpaper-reset").addEventListener("click", () => void changeWallpaper(null)
 async function saveRoom(action, value) {
   const chat = state.chat;
   const generation = state.generation;
-  const result = await send(path(chat, "settings/"), "PATCH", {action, value});
+  const result = state.demo ? changeDemoRoom(chat, action, value)
+    : await send(path(chat, "settings/"), "PATCH", {action, value});
   if (state.generation !== generation) return;
   if (state.chat?.id === chat.id) {
     if (action === "hide") closeRoom();
@@ -1282,6 +1482,9 @@ async function saveRoom(action, value) {
         state.history = null;
         state.jump = false;
         state.messages.clear();
+        state.reply = null;
+        stopEdit();
+        setPins([]);
         state.more = false;
         el("room-latest").hidden = true;
         drawMessages();
@@ -1364,11 +1567,11 @@ async function searchRoom(append = false) {
   try {
     const params = new URLSearchParams({q});
     if (before) params.set("before", before);
-    const {messages,more} = await api(path(chat, "search/?" + params));
+    const {messages,more} = state.demo ? searchDemo(chat, q, before) : await api(path(chat, "search/?" + params));
     if (state.search !== marker || !panelIs("room-search-panel") || state.chat?.id !== chat.id) return;
     for (const entry of messages) {
       const row = label("li", "");
-      const item = button("", () => void jumpToMessage(chat, entry.id), "settings-link result-row");
+      const item = button("", () => void jumpToMessage(chat, entry.id, true), "settings-link result-row");
       item.append(label("strong", entry.text || entry.mediaName), label("small", entry.author + " · " + format.format(new Date(entry.createdAt))));
       row.append(item);
       el("room-results").append(row);
@@ -1383,27 +1586,34 @@ async function searchRoom(append = false) {
 el("room-search-form").addEventListener("submit", event => {event.preventDefault(); void searchRoom();});
 el("room-search-more").addEventListener("click", () => void searchRoom(true));
 
-async function jumpToMessage(chat, id) {
+async function jumpToMessage(chat, id, fromSearch = false) {
+  const generation = state.generation;
   const marker = {};
   state.jumpRequest = marker;
+  const current = () => state.generation === generation && state.chat?.id === chat.id &&
+    state.jumpRequest === marker && (!fromSearch || panelIs("room-search-panel"));
+  const errorId = fromSearch ? "room-search-error" : "message-action-error";
+  errorAt(errorId);
   try {
     if (!state.messages.has(id)) {
+      if (state.demo) throw Error("Сообщение больше недоступно.");
       const data = await api(path(chat, "messages/?before=" + (id + 1)));
-      if (state.chat?.id !== chat.id || state.jumpRequest !== marker || !panelIs("room-search-panel")) return;
+      if (!current()) return;
       if (!data.messages.some(message => message.id === id)) throw Error("Сообщение больше недоступно.");
       state.history?.abort();
       state.history = null;
       state.messages = new Map(data.messages.map(message => [message.id,message]));
       state.more = data.more;
       state.jump = true;
+      setPins(data.pins ?? []);
       el("room-latest").hidden = false;
       drawMessages("end");
     }
-    if (mobile.matches) returnToChats("chat");
+    if (fromSearch && mobile.matches) returnToChats("chat");
     const row = el("messages").querySelector('[data-message-id="' + id + '"]');
     row?.scrollIntoView({block:"center", behavior:matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
     row?.animate([{opacity:.55},{opacity:1}], {duration:matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 240});
-  } catch (error) { report("room-search-error", error); }
+  } catch (error) { if (current()) report(errorId, error); }
 }
 el("room-latest").addEventListener("click", () => {
   state.history?.abort();
@@ -1416,12 +1626,118 @@ el("room-latest").addEventListener("click", () => {
 });
 
 const demoMessagesKey = chat => notesId(chat.id) ? demoStorageKey : demoStorageKey + ":" + chat.id;
-function readDemoMessages(chat, initial) {
+async function readDemoChat(chat) {
+  const key = demoMessagesKey(chat);
+  const migrated = await demoHistory(key).catch(() => null);
+  if (migrated) return migrated;
+  let items = [];
   try {
-    const stored = JSON.parse(localStorage.getItem(demoMessagesKey(chat)));
-    if (Array.isArray(stored)) return stored;
-  } catch { /* Keep the demo usable without local storage. */ }
-  return initial;
+    const stored = JSON.parse(localStorage.getItem(key));
+    if (Array.isArray(stored)) items = stored.filter(entry => entry.authorId === 1);
+  } catch { /* Start with an empty chat when browser storage is unavailable. */ }
+  return { items, pinIds:[], settings:{} };
+}
+const demoRoom = chat => state.demoRooms.get(chat.id);
+const demoItem = (chat, id) => demoRoom(chat).items.find(item => item.id === id);
+function demoPins(chat) {
+  return demoRoom(chat).pinIds.map(id => demoItem(chat, id)).filter(Boolean).map(quote);
+}
+function loadDemoChat(chat) {
+  state.messages = new Map(demoRoom(chat).items.map(item => {
+    const target = demoItem(chat, item.replyToId);
+    return [item.id, {...item, replyTo:target ? quote(target) : null}];
+  }));
+  setPins(demoPins(chat));
+}
+function updateDemoPreview(chat) {
+  const last = demoRoom(chat).items.at(-1);
+  chat.lastText = last ? messagePreview(last) : "";
+  chat.lastAt = last?.createdAt;
+}
+function persistDemoRoom(chat) {
+  const key = demoMessagesKey(chat);
+  const room = structuredClone(demoRoom(chat));
+  void demoHistory(key, room).catch(() => {
+    try {
+      const items = room.items.filter(item => !item.mediaBlob);
+      localStorage.setItem(key, JSON.stringify(items));
+    } catch { /* The current session keeps its history. */ }
+  });
+  updateDemoPreview(chat);
+  renderChats();
+}
+function saveDemoMessage(chat, data, edit) {
+  const {items, pinIds} = demoRoom(chat);
+  if (data.replyToId && !demoItem(chat, data.replyToId)) throw Error("Сообщение для ответа не найдено.");
+  if (edit) {
+    const entry = demoItem(chat, edit.id);
+    if (!entry || entry.authorId !== state.user.id || entry.forwardedFrom) throw Error("Сообщение недоступно для редактирования.");
+    Object.assign(entry, {text:data.text, updatedAt:new Date().toISOString()});
+    persistDemoRoom(chat);
+    return entry;
+  }
+  const mediaUsed = items.reduce((total, item) => total + (item.mediaBlob?.size ?? 0), 0);
+  if (data.mediaBlob && mediaUsed + data.mediaBlob.size > 64 * 1024 * 1024) throw Error("Занято 64 МБ вложений. Удалите ненужные файлы.");
+  const latestId = Math.max(0, ...[...state.demoRooms.values()].map(room => room.items.at(-1)?.id ?? 0));
+  const entry = {
+    ...data, id:Math.max(Date.now(), latestId + 1),
+    authorId:state.user.id, author:state.user.name, createdAt:new Date().toISOString()
+  };
+  items.push(entry);
+  if (items.length > 100) {
+    const oldest = items.findIndex(item => item !== entry && !pinIds.includes(item.id));
+    if (oldest >= 0) items.splice(oldest, 1);
+  }
+  persistDemoRoom(chat);
+  return entry;
+}
+function deleteDemoMessage(chat, id) {
+  const entry = demoItem(chat, id);
+  if (!entry || entry.authorId !== state.user.id) throw Error("Можно удалить только своё сообщение.");
+  const room = demoRoom(chat);
+  room.items = room.items.filter(item => item.id !== id);
+  room.pinIds = room.pinIds.filter(value => value !== id);
+  persistDemoRoom(chat);
+}
+function forwardDemoMessage(chat, forward) {
+  const source = state.chats.find(item => item.id === forward.source);
+  const entry = source && demoItem(source, forward.entry.id);
+  if (!entry) throw Error("Сообщение для пересылки не найдено.");
+  const {text, mediaBlob, mediaType, mediaName} = entry;
+  return saveDemoMessage(chat, {text, mediaBlob, mediaType, mediaName, forwardedFrom:entry.forwardedFrom ?? entry.author});
+}
+function changeDemoPin(chat, entry, pinned) {
+  const room = demoRoom(chat);
+  if (!demoItem(chat, entry.id)) throw Error("Сообщение не найдено.");
+  room.pinIds = room.pinIds.filter(id => id !== entry.id);
+  if (pinned) room.pinIds.unshift(entry.id);
+  persistDemoRoom(chat);
+  return { pins:demoPins(chat) };
+}
+function changeDemoRoom(chat, action, value) {
+  const room = demoRoom(chat);
+  if (action === "clear" || action === "hide") {
+    room.items = [];
+    room.pinIds = [];
+  } else {
+    const key = {block:"blocked", favorite:"favorite", mute:"muted", theme:"theme"}[action];
+    room.settings[key] = chat[key] = value;
+  }
+  if (action === "hide") state.chats = state.chats.filter(item => item.id !== chat.id);
+  persistDemoRoom(chat);
+  return { chat };
+}
+function searchDemo(chat, query, before) {
+  const text = query.toLocaleLowerCase("ru");
+  const matches = demoRoom(chat).items.filter(item => item.id < (before ?? Infinity) &&
+    [item.text, item.mediaName].some(value => value?.toLocaleLowerCase("ru").includes(text))).reverse();
+  return { messages:matches.slice(0, 40), more:matches.length > 40 };
+}
+function demoMedia(chatId, before) {
+  const matches = state.chats.filter(chat => !chatId || chat.id === chatId).flatMap(chat => demoRoom(chat).items
+    .filter(item => item.mediaBlob && item.id < (before ?? Infinity)).map(item => ({...item, chatId:chat.id, title:chat.title})));
+  matches.sort((a, b) => b.id - a.id);
+  return {items:matches.slice(0, 30), more:matches.length > 30};
 }
 async function demo() {
   const scenario = await api("demo/", { signal: AbortSignal.timeout(2000) }).catch(async () => {
@@ -1431,17 +1747,12 @@ async function demo() {
   });
   const chat = {...scenario.chat};
   const notes = { id: "notes-demo", title: "Заметки" };
-  const welcome = {id:1, authorId:chat.peerId, author:chat.title, text:scenario.welcome, createdAt:new Date().toISOString()};
-  state.demoScenario = scenario;
-  state.demoMessages = new Map([
-    [chat.id, readDemoMessages(chat, [welcome])],
-    [notes.id, readDemoMessages(notes, [])]
-  ]);
   state.chats = [chat, notes];
+  const stored = await Promise.all(state.chats.map(readDemoChat));
+  state.demoRooms = new Map(state.chats.map((item, index) => [item.id, stored[index]]));
   for (const item of state.chats) {
-    const last = state.demoMessages.get(item.id).at(-1);
-    item.lastText = last?.text;
-    item.lastAt = last?.createdAt;
+    Object.assign(item, demoRoom(item).settings);
+    updateDemoPreview(item);
   }
   state.demo = true;
   showWorkspace({ id: 1, name: "Гость" });

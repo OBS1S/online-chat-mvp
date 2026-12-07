@@ -43,26 +43,33 @@ export async function api(path, { method = "GET", data, signal, blob = false } =
 
 export const hasServer = Boolean(origin) || !location.hostname.endsWith(".github.io");
 
-let wallpaperDb;
-export async function chatWallpaper(key, value) {
-  wallpaperDb ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open("liniya-appearance", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore("wallpapers");
+let browserDb;
+async function browserStorage(storeName, key, value) {
+  browserDb ??= new Promise((resolve, reject) => {
+    const request = indexedDB.open("liniya-appearance", 2);
+    request.onupgradeneeded = ({ oldVersion }) => {
+      if (oldVersion < 1) request.result.createObjectStore("wallpapers");
+      request.result.createObjectStore("demo");
+    };
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
+    request.onblocked = () => reject(Error("Закройте другие вкладки linechat, чтобы сохранить данные."));
   }).catch(error => {
-    wallpaperDb = null;
+    browserDb = null;
     throw error;
   });
-  const db = await wallpaperDb;
+  const db = await browserDb;
+  db.onversionchange = () => { db.close(); browserDb = null; };
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction("wallpapers", value === undefined ? "readonly" : "readwrite");
-    const store = transaction.objectStore("wallpapers");
+    const transaction = db.transaction(storeName, value === undefined ? "readonly" : "readwrite");
+    const store = transaction.objectStore(storeName);
     const request = value === undefined ? store.get(key) : value === null ? store.delete(key) : store.put(value, key);
     transaction.oncomplete = () => resolve(request.result);
     transaction.onabort = () => reject(transaction.error);
   });
 }
+export const chatWallpaper = (key, value) => browserStorage("wallpapers", key, value);
+export const demoHistory = (key, value) => browserStorage("demo", key, value);
 
 export async function wallpaperImage(file) {
   if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || !file.size || file.size > 12 * 1024 * 1024) {

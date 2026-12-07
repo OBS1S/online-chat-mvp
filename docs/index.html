@@ -327,11 +327,12 @@
   <section hidden id="forward-dialog" class="side-panel" aria-labelledby="forward-title">
     <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="forward-title">Переслать сообщение</h2></div>
     <form id="forward-form">
-      <label for="forward-to">Куда переслать</label>
-      <select id="forward-to" name="destination" required></select>
-      <p class="muted">Получатели увидят текст сообщения и имя его автора.</p>
+      <label for="forward-query">Куда переслать</label>
+      <input id="forward-query" type="search" placeholder="Поиск чатов" maxlength="60" autocomplete="off">
+      <ul class="panel-list" id="forward-chats" aria-label="Чаты для пересылки"></ul>
+      <p class="hint" id="forward-empty" hidden>Чаты не найдены.</p>
       <p id="forward-error" class="error" role="alert" hidden></p>
-      <button class="primary" type="submit">Переслать</button>
+      <button class="primary" type="submit" disabled>Переслать</button>
     </form>
   </section>
     </aside>
@@ -358,6 +359,15 @@
             </div>
           </div>
         </header>
+        <section id="pinned" class="pinned" aria-label="Закреплённые сообщения" hidden>
+          <button id="pins-toggle" class="pin-summary" type="button" aria-expanded="false" aria-controls="pinned-list">
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 5 5-4 1-3 3v4l-2 2-6-6 2-2h4l3-3 1-4ZM3 21l6-6"/></svg>
+            <span class="truncate"><strong id="pins-title"></strong><small id="pins-preview"></small></span>
+            <span class="pin-chevron" aria-hidden="true">⌄</span>
+          </button>
+          <ul id="pinned-list" class="panel-list pin-list" hidden></ul>
+        </section>
+        <p id="message-action-error" class="error message-action-error" role="alert" hidden></p>
         <div id="timeline" class="timeline" tabindex="0" aria-label="История сообщений">
           <p id="loading" class="hint" role="status" hidden>Загружаем сообщения…</p>
           <div id="history-error" class="error history-error" role="alert" hidden><span id="history-error-text"></span><button id="retry" type="button" class="plain">Повторить</button></div>
@@ -369,6 +379,10 @@
         <p id="room-blocked" class="hint" hidden>Контакт заблокирован. Разблокируйте его, чтобы отправлять сообщения.</p>
         <form id="composer" class="composer">
           <div id="editing" class="editing" hidden><span>Редактирование сообщения</span><button id="cancel-edit" class="plain" type="button">Отмена</button></div>
+          <div id="replying" class="replying" hidden>
+            <div class="truncate"><strong id="reply-author"></strong><small id="reply-preview"></small></div>
+            <button id="cancel-reply" class="tool" type="button" aria-label="Отменить ответ">×</button>
+          </div>
           <div class="compose-row">
             <input id="attachment" type="file" accept="image/jpeg,image/png,image/gif,image/webp,video/mp4,video/webm" hidden>
             <button id="attach" class="tool tip" data-tip="Прикрепить файл" type="button" aria-label="Прикрепить файл"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m8 13 6-6a3 3 0 0 1 4 4l-8 8a4.5 4.5 0 0 1-6-6l9-9m-6 11 8-8"/></svg></button>
