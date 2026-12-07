@@ -122,7 +122,6 @@ small, time { font-size: .79rem; }
 .project-link:hover, .project-link[aria-current] { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
 .project-eyebrow { color: var(--muted); font-size: .75rem; text-transform: uppercase; letter-spacing: .12em; }
 .account-card .project-eyebrow { margin-bottom: 10px; }
-.account-card { border-radius: 14px; }
 .logo {
   position: relative; width: 31px; height: 31px; display: inline-block; border-radius: 10px;
   border: 1px solid var(--border); background: linear-gradient(145deg, #f1f4fa25, #c0c3d208);
@@ -208,6 +207,12 @@ textarea { resize: none; line-height: 22px; }
   background: linear-gradient(145deg, #676972, #41434b); color: #fff; font-weight: 690;
 }
 .avatar img { width: 100%; height: 100%; object-fit: cover; }
+.avatar.demo-avatar { background: none; border: 0; }
+.demo-avatar .logo { width: 100%; height: 100%; }
+.demo-avatar .logo::before { left: 21%; top: 39%; width: 57%; }
+.demo-avatar .logo::after { left: 37%; top: 57%; width: 37%; }
+.message-head .demo-avatar { width: 22px; height: 22px; align-self: center; }
+.message-head .demo-avatar .logo { border-radius: 7px; }
 .profile-button { width: 100%; display: flex; align-items: center; gap: 10px; padding: 10px; text-align: left; color: var(--text); border-top-color: var(--line); background: transparent; }
 .conversation { grid-area: content; }
 .conversation, .room { display: flex; flex-direction: column; min-width: 0; min-height: 0; flex: 1; }
@@ -493,7 +498,7 @@ dialog::backdrop { background: #08090ac2; backdrop-filter: blur(5px); }
 }
 .text-link:hover { color: var(--muted); }
 .landing-section { border-top: 1px solid var(--line); padding-block: clamp(38px, 6vw, 76px); }
-.landing-section h2, .demo-card h1 {
+.landing-section h2, .demo-card h1, .api-page h1, .auth-card.account-card h1 {
   font: normal clamp(2.2rem, 5vw, 4.1rem)/1.07 Georgia, "Times New Roman", serif;
   letter-spacing: -.04em; margin: 12px 0 16px;
 }
@@ -515,6 +520,15 @@ dialog::backdrop { background: #08090ac2; backdrop-filter: blur(5px); }
 .format-card h3 { font: normal clamp(1.6rem, 2.8vw, 2.4rem)/1.15 Georgia, "Times New Roman", serif; }
 .format-card > p:not(.project-eyebrow) { flex: 1; color: var(--muted); line-height: 1.6; }
 .demo-entry { padding-block: clamp(22px, 6vh, 68px); }
+.auth-card.account-card {
+  width: min(100%, 495px); padding: 21px 0 0;
+  border-top: 1px solid var(--line); border-radius: 0;
+}
+.auth-card.account-card h1 { margin-bottom: 24px; }
+.account-card form { gap: 16px; }
+.account-card input, .account-card .primary { border-radius: 7px; }
+.account-actions { display: flex; flex-wrap: wrap; gap: 9px 18px; padding-block: 7px; }
+.account-card .auth-links { border-top: 1px solid var(--line); }
 .demo-card { width: min(100%, 495px); animation: appear .24s ease-out both; }
 .demo-card h1 { margin-bottom: 12px; }
 .demo-description { color: var(--muted); line-height: 1.5; }
@@ -527,9 +541,23 @@ dialog::backdrop { background: #08090ac2; backdrop-filter: blur(5px); }
 .demo-credentials dd { margin: 0; }
 .demo-card form { gap: 14px; }
 .demo-card form > button { margin-top: 4px; }
+.api-page .landing-section { padding-block: clamp(25px, 5vw, 58px); }
+.api-page .landing-section:first-child { border-top: 0; }
+.api-page form { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
+.api-page label { flex: 1 1 245px; max-width: 430px; }
+#api-result { margin-block: 13px 10px; }
+#api-payload {
+  max-width: 760px; padding: 15px; overflow: auto;
+  border: 1px solid var(--line); border-radius: 10px;
+  background: var(--sidebar); color: var(--text);
+}
+.api-table-wrap { overflow: auto; }
+.api-table { width: 100%; border-collapse: collapse; text-align: left; }
+.api-table th, .api-table td { border-bottom: 1px solid var(--line); padding: 10px; }
+.api-table td:nth-child(2) { font-family: Consolas, monospace; overflow-wrap: anywhere; }
 @media (max-width: 780px) {
   #site-header[data-mode="landing"] { display: flex; flex-wrap: wrap; gap: 0 8px; padding-top: 6px; }
-  .landing-nav { order: 2; width: 100%; gap: 17px; }
+  .landing-nav { order: 2; width: 100%; gap: 0 14px; flex-wrap: wrap; }
   .landing-nav a, .header-link { font-size: .79rem; }
   .landing { width: calc(100% - 34px); }
 }

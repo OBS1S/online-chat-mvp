@@ -1,0 +1,1093 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "linechat API",
+    "version": "1.0.0",
+    "description": "Маршруты чатов, сообщений и профиля. При работе на том же сервере используется cookie сессии, а GitHub Pages передаёт полученный при входе токен Bearer."
+  },
+  "servers": [
+    {
+      "url": "https://liniya-production.up.railway.app",
+      "description": "Опубликованный сервер"
+    },
+    {
+      "url": "http://localhost:3000",
+      "description": "Локальный запуск"
+    }
+  ],
+  "security": [
+    {
+      "cookieSession": []
+    },
+    {
+      "bearerSession": []
+    }
+  ],
+  "paths": {
+    "/api/health/": {
+      "get": {
+        "summary": "Проверить состояние сервера",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          }
+        }
+      }
+    },
+    "/api/demo/": {
+      "get": {
+        "summary": "Получить общедоступный сценарий демочата",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          }
+        }
+      }
+    },
+    "/api/auth/register/": {
+      "post": {
+        "summary": "Зарегистрировать аккаунт",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Register"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Успешный ответ"
+          }
+        }
+      }
+    },
+    "/api/auth/login/": {
+      "post": {
+        "summary": "Войти в аккаунт",
+        "security": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          }
+        }
+      }
+    },
+    "/api/auth/logout/": {
+      "post": {
+        "summary": "Завершить сессию",
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      }
+    },
+    "/api/auth/me/": {
+      "get": {
+        "summary": "Получить текущий аккаунт",
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      }
+    },
+    "/api/profile/": {
+      "get": {
+        "summary": "Получить профиль",
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "patch": {
+        "summary": "Обновить профиль",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Profile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      }
+    },
+    "/api/chats/": {
+      "get": {
+        "summary": "Получить список чатов",
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "post": {
+        "summary": "Создать чат или группу",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Chat"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      }
+    },
+    "/api/chats/read/": {
+      "post": {
+        "summary": "Отметить сообщения прочитанными",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Read"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      }
+    },
+    "/api/chats/{chatId}/": {
+      "patch": {
+        "summary": "Переименовать свой чат",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Title"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "chatId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/chats/{chatId}/settings/": {
+      "patch": {
+        "summary": "Изменить личные настройки чата",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Setting"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "chatId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/chats/{chatId}/members/": {
+      "get": {
+        "summary": "Посмотреть участников",
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "post": {
+        "summary": "Добавить участника по коду",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Code"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "chatId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/chats/{chatId}/messages/": {
+      "get": {
+        "summary": "Получить историю чата",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "post": {
+        "summary": "Отправить или переслать сообщение",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Message"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "chatId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/chats/{chatId}/messages/{messageId}/": {
+      "patch": {
+        "summary": "Изменить своё сообщение",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Text"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "delete": {
+        "summary": "Удалить своё сообщение",
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "chatId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "messageId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ]
+    },
+    "/api/chats/{chatId}/search/": {
+      "get": {
+        "summary": "Поиск по переписке",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "minLength": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "chatId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ]
+    },
+    "/api/messages/": {
+      "get": {
+        "summary": "Прочитать личные заметки",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "post": {
+        "summary": "Добавить запись в личные заметки",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Message"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      }
+    },
+    "/api/contacts/": {
+      "get": {
+        "summary": "Получить сохранённые контакты",
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "post": {
+        "summary": "Сохранить контакт по коду",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Contact"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      }
+    },
+    "/api/contacts/open/": {
+      "post": {
+        "summary": "Открыть личный чат с контактом",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContactId"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      }
+    },
+    "/api/media/": {
+      "get": {
+        "summary": "Получить список вложений",
+        "parameters": [
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "chat",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Успешный ответ"
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      }
+    },
+    "/api/media/{chatId}/{messageId}/": {
+      "get": {
+        "summary": "Получить файл из доступного чата",
+        "responses": {
+          "200": {
+            "description": "Успешный ответ",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Требуется действующая сессия"
+          },
+          "403": {
+            "description": "Действие запрещено"
+          },
+          "404": {
+            "description": "Объект не найден"
+          }
+        }
+      },
+      "parameters": [
+        {
+          "name": "chatId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "messageId",
+          "in": "path",
+          "required": true,
+          "schema": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      ]
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "cookieSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "chat_session"
+      },
+      "bearerSession": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    },
+    "schemas": {
+      "Login": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string",
+            "maxLength": 120,
+            "format": "email"
+          },
+          "password": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 8,
+            "format": "password"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ]
+      },
+      "Register": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Login"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 32
+              }
+            },
+            "required": [
+              "name"
+            ]
+          }
+        ]
+      },
+      "Profile": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "avatar": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "Title": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "maxLength": 60
+          }
+        },
+        "required": [
+          "title"
+        ]
+      },
+      "Chat": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Title"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "group": {
+                "type": "boolean"
+              },
+              "members": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "maxItems": 50
+              }
+            }
+          }
+        ]
+      },
+      "Read": {
+        "type": "object",
+        "properties": {
+          "chats": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "lastId": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              },
+              "required": [
+                "id",
+                "lastId"
+              ]
+            }
+          }
+        },
+        "required": [
+          "chats"
+        ]
+      },
+      "Setting": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "mute",
+              "favorite",
+              "theme",
+              "block",
+              "clear",
+              "hide"
+            ]
+          },
+          "value": {
+            "oneOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "graphite",
+                  "slate",
+                  "ink"
+                ]
+              }
+            ]
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "Code": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 12,
+            "pattern": "^[a-fA-F0-9]{12}$"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "Contact": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Code"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "maxLength": 32
+              }
+            }
+          }
+        ]
+      },
+      "ContactId": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "minimum": 1
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "Text": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
+      "Message": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/Text"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "maxLength": 500
+              },
+              "media": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "maxLength": 180
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "image/jpeg",
+                      "image/png",
+                      "image/gif",
+                      "image/webp",
+                      "video/mp4",
+                      "video/webm"
+                    ]
+                  },
+                  "content": {
+                    "type": "string",
+                    "format": "byte"
+                  }
+                },
+                "required": [
+                  "name",
+                  "type",
+                  "content"
+                ]
+              }
+            },
+            "required": [
+              "media"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "forward": {
+                "type": "object",
+                "properties": {
+                  "chatId": {
+                    "type": "string"
+                  },
+                  "messageId": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                },
+                "required": [
+                  "chatId",
+                  "messageId"
+                ]
+              }
+            },
+            "required": [
+              "forward"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

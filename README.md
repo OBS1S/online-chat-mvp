@@ -22,12 +22,15 @@
 
 GitHub Pages обслуживает каталог `main:/docs`. Node.js-сервер подключается по HTTPS. Укажите его адрес в `docs/config.js`. На сервере задайте `PAGES_ORIGIN=https://obs1s.github.io`, `HOST=0.0.0.0`, `SECURE_COOKIES=1` и `CHAT_DB` на постоянном томе. Убедитесь, что пользователь процесса имеет право записи в этот каталог. Порт задаёт платформа через `PORT`, по умолчанию используется 3000.
 
-На [странице демо](https://obs1s.github.io/online-chat-mvp/?demo) введите логин `demo` и мастер-ключ `liniya-demo`. Откроются пустые «Заметки». Новые записи сохраняются только в текущем браузере. Обычная форма входа позволяет показать набранный пароль кнопкой рядом с полем.
+На [странице демо](https://obs1s.github.io/online-chat-mvp/?demo) введите логин `demo` и мастер-ключ `liniya-demo`. Доступны чат `demo` с автоматическим ответом и отдельные «Заметки». Демо-сообщения сохраняются только в текущем браузере.
 
 ## API
 
+[Интерактивная документация](https://obs1s.github.io/online-chat-mvp/api.html) и [схема OpenAPI](https://obs1s.github.io/online-chat-mvp/openapi.json).
+
 | Метод | Путь | Действие |
 | --- | --- | --- |
+| GET | `/api/health/`, `/api/demo/` | Состояние сервера и сценарий учебной переписки |
 | POST | `/api/auth/register/` | Регистрация |
 | POST | `/api/auth/login/`, `/api/auth/logout/` | Вход и выход |
 | GET | `/api/auth/me/`, `/api/profile/` | Текущий профиль |

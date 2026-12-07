@@ -86,6 +86,13 @@ test("The configured website can use a separate HTTPS API origin", async () => {
   const pagesOrigin = "https://course.example.test";
   const host = await start({ databasePath: ":memory:", pagesOrigin });
   try {
+    const demo = await call(host, "/api/demo/", { origin: pagesOrigin });
+    assert.equal(demo.status, 200);
+    assert.equal(demo.result.chat.title, "demo");
+    assert.equal(demo.result.chat.peerAvatar, "linechat-mark");
+    assert.equal(demo.headers.get("access-control-allow-origin"), pagesOrigin);
+    assert.equal(demo.headers.get("set-cookie"), null);
+    assert.equal((await call(host, "/api/demo/", { body: { text: "Запись" } })).status, 404);
     const body = { name: "Участник", email: "pages@example.test", password: "example-2026" };
     const denied = await call(host, "/api/auth/register/", { origin: "https://other.example.test", body });
     assert.equal(denied.status, 403);

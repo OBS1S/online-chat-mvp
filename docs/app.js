@@ -316,7 +316,11 @@ function replace(container, rows) {
 }
 function picture(container, user) {
   container.replaceChildren();
-  if (user.avatar) {
+  const demoMark = user.avatar === "linechat-mark";
+  container.classList.toggle("demo-avatar", demoMark);
+  if (demoMark) {
+    container.append(label("span", "", "logo"));
+  } else if (user.avatar) {
     const image = new Image();
     image.src = user.avatar;
     image.alt = "";
@@ -561,6 +565,7 @@ function messageRow(entry) {
   const head = label("div", "", "message-head");
   const time = label("time", clock.format(new Date(entry.createdAt)));
   time.dateTime = entry.createdAt;
+  if (state.demo && !mine) head.append(avatar({name:entry.author, avatar:state.chat.peerAvatar}));
   head.append(label("strong", mine ? state.user.name : entry.author), time);
   article.append(head);
   if (entry.forwardedFrom) {
@@ -615,7 +620,7 @@ async function refreshHistory(mode = "") {
   const chat = state.chat;
   if (!chat || state.history || state.pending || (state.jump && mode !== "older")) return;
   if (state.demo) {
-    const items = state.demoMessages;
+    const items = state.demoMessages.get(chat.id) ?? [];
     state.messages = new Map(items.map(item => [item.id, item]));
     drawMessages("end");
     return;
@@ -991,11 +996,19 @@ el("composer").addEventListener("submit", async event => {
   updateComposer();
   try {
     let entry;
+    let response;
     if (state.demo) {
-      entry = { id: Date.now(), authorId: state.user.id, author: state.user.name, text, createdAt: new Date().toISOString() };
-      state.demoMessages.push(entry);
+      const history = state.demoMessages.get(chat.id);
+      const id = Math.max(Date.now(), (history.at(-1)?.id ?? 0) + 1);
+      entry = { id, authorId: state.user.id, author: state.user.name, text, createdAt: new Date().toISOString() };
+      history.push(entry);
+      if (chat.id === state.demoScenario.chat.id) {
+        response = { id:id + 1, authorId:chat.peerId, author:chat.title, text:state.demoScenario.reply, createdAt:entry.createdAt };
+        history.push(response);
+      }
+      if (history.length > 100) history.splice(0, history.length - 100);
       try {
-        localStorage.setItem(demoStorageKey, JSON.stringify(state.demoMessages.slice(-100)));
+        localStorage.setItem(demoMessagesKey(chat), JSON.stringify(history));
       } catch { /* The message is still available in the current page. */ }
     } else {
       const resource = "messages/" + (edit ? edit.id + "/" : "");
@@ -1011,14 +1024,17 @@ el("composer").addEventListener("submit", async event => {
       return;
     }
     state.messages.set(entry.id, entry);
+    if (state.demo) {
+      state.messages = new Map(state.demoMessages.get(chat.id).map(item => [item.id, item]));
+    }
     if (edit && state.edit?.id === edit.id && input.value === initial) stopEdit();
     if (!edit && input.value === initial) { state.drafts.delete(chat.id); input.value = ""; }
     drawMessages(edit ? "" : "end");
     el("announce").textContent = edit ? "Сообщение изменено." : "Сообщение отправлено.";
     if (!state.demo) void refreshChats();
     else {
-      state.chats[0].lastText = text;
-      state.chats[0].lastAt = entry.createdAt;
+      chat.lastText = response?.text ?? text;
+      chat.lastAt = entry.createdAt;
       renderChats();
     }
   } catch (error) {
@@ -1399,14 +1415,36 @@ el("room-latest").addEventListener("click", () => {
   void refreshHistory("initial");
 });
 
-function demo() {
-  let extra = [];
-  try { extra = JSON.parse(localStorage.getItem(demoStorageKey) || "[]"); } catch { /* Start with an empty list. */ }
-  state.demoMessages = Array.isArray(extra) ? extra : [];
+const demoMessagesKey = chat => notesId(chat.id) ? demoStorageKey : demoStorageKey + ":" + chat.id;
+function readDemoMessages(chat, initial) {
+  try {
+    const stored = JSON.parse(localStorage.getItem(demoMessagesKey(chat)));
+    if (Array.isArray(stored)) return stored;
+  } catch { /* Keep the demo usable without local storage. */ }
+  return initial;
+}
+async function demo() {
+  const scenario = await api("demo/", { signal: AbortSignal.timeout(2000) }).catch(async () => {
+    const response = await fetch("./demo.json");
+    if (!response.ok) throw Error("Не удалось открыть демочат.");
+    return response.json();
+  });
+  const chat = {...scenario.chat};
+  const notes = { id: "notes-demo", title: "Заметки" };
+  const welcome = {id:1, authorId:chat.peerId, author:chat.title, text:scenario.welcome, createdAt:new Date().toISOString()};
+  state.demoScenario = scenario;
+  state.demoMessages = new Map([
+    [chat.id, readDemoMessages(chat, [welcome])],
+    [notes.id, readDemoMessages(notes, [])]
+  ]);
+  state.chats = [chat, notes];
+  for (const item of state.chats) {
+    const last = state.demoMessages.get(item.id).at(-1);
+    item.lastText = last?.text;
+    item.lastAt = last?.createdAt;
+  }
   state.demo = true;
   showWorkspace({ id: 1, name: "Гость" });
-  state.chats = [{ id: "notes-demo", title: "Заметки", lastText: state.demoMessages.at(-1)?.text }];
-  renderChats();
   if (!mobile.matches) selectChat(state.chats[0]);
 }
 const demoLogin = el("demo-login-value").textContent;
@@ -1426,7 +1464,7 @@ busy(el("demo-form"), async () => {
     return;
   }
   try {
-    demo();
+    await demo();
     form.reset();
     revealSecret(el("demo-key"), false);
   } catch (error) {

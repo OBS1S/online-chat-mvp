@@ -1,4 +1,5 @@
 import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import demoScenario from "./docs/demo.json" with { type: "json" };
 
 const week = 7 * 86400;
 const avatarLimit = 72 * 1024;
@@ -525,6 +526,7 @@ export function makeApi(db, { pagesOrigin = "", secureCookies = false } = {}) {
     try {
       if (origin && origin !== url.origin && !crossOrigin && method !== "GET") throw new HttpError(403, "Источник запроса не разрешён.");
       if (method === "OPTIONS" && crossOrigin) return reply(204, null);
+      if (method === "GET" && route === "/api/demo") return reply(200, demoScenario);
       if (method === "GET" && route === "/api/health") {
         await one("SELECT id FROM chats WHERE id = 'general'");
         return reply(200, { status: "ok" });

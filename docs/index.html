@@ -22,6 +22,7 @@
       <a href="./#project">О проекте</a>
       <a href="./#features">Возможности</a>
       <a href="./#formats">Форматы</a>
+      <a href="./api.html">API</a>
     </nav>
     <div class="top-right">
       <a class="header-link" id="source-link" href="https://github.com/OBS1S/online-chat-mvp">Исходный код</a>
@@ -49,9 +50,9 @@
     <section class="landing-section" id="project" aria-labelledby="project-title">
       <p class="project-eyebrow">О проекте</p>
       <h2 id="project-title">Как устроен linechat</h2>
-      <p>Интерфейс работает в браузере и подстраивается под экран телефона. Сервер хранит аккаунты и переписку, поэтому в полной версии чаты доступны после входа с другого устройства.</p>
+      <p>linechat работает в браузере. В полной версии сервер хранит аккаунты и историю переписки. После входа доступны личные и групповые чаты, поиск и медиафайлы.</p>
       <dl class="project-facts">
-        <div><dt>Автор</dt><dd>Александр Рогов</dd></div>
+        <div><dt>Автор</dt><dd>Рогов А.С.</dd></div>
         <div><dt>Сервер</dt><dd>Node.js и SQLite</dd></div>
         <div><dt>Локальный запуск</dt><dd>Docker Compose</dd></div>
       </dl>
@@ -91,7 +92,7 @@
   </main>
 
   <main id="account" class="auth" hidden>
-    <section class="glass auth-card account-card" aria-labelledby="account-title">
+    <section class="auth-card account-card" aria-labelledby="account-title">
       <p class="project-eyebrow">linechat · учебный проект</p>
       <h1 id="account-title" tabindex="-1">Вход</h1>
       <form id="account-form">
@@ -107,8 +108,10 @@
         <p class="error" id="account-error" role="alert" hidden></p>
         <button id="account-submit" class="primary" type="submit">Войти</button>
       </form>
-      <button id="toggle-account" class="plain" type="button">Создать аккаунт</button>
-      <a id="try-demo" class="plain" href="./?demo" hidden>Открыть демо</a>
+      <div class="account-actions">
+        <button id="toggle-account" class="text-link" type="button">Создать аккаунт</button>
+        <a id="try-demo" class="text-link" href="./?demo" hidden>Открыть демо</a>
+      </div>
       <footer class="auth-links"><a href="./privacy.html">Данные аккаунта</a></footer>
     </section>
   </main>

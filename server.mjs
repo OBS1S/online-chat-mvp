@@ -10,11 +10,15 @@ const root = dirname(fileURLToPath(import.meta.url));
 const types = Object.freeze({
   "index.html": "text/html; charset=utf-8",
   "about.html": "text/html; charset=utf-8",
+  "api.html": "text/html; charset=utf-8",
   "privacy.html": "text/html; charset=utf-8",
   "style.css": "text/css; charset=utf-8",
   "client.js": "text/javascript; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
   "appearance.js": "text/javascript; charset=utf-8",
+  "api-docs.js": "text/javascript; charset=utf-8",
+  "demo.json": "application/json; charset=utf-8",
+  "openapi.json": "application/json; charset=utf-8",
   "config.js": "text/javascript; charset=utf-8",
   "manifest.webmanifest": "application/manifest+json",
   "favicon.png": "image/png"
