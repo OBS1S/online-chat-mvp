@@ -76,19 +76,8 @@ export async function wallpaperImage(file) {
     throw Error("Выберите изображение JPEG, PNG или WebP размером до 12 МБ.");
   }
   const decoded = await createImageBitmap(file).catch(() => { throw Error("Не удалось открыть изображение."); });
-  try {
-    const scale = Math.min(1, 1800 / Math.max(decoded.width, decoded.height));
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.max(1, Math.round(decoded.width * scale));
-    canvas.height = Math.max(1, Math.round(decoded.height * scale));
-    const context = canvas.getContext("2d");
-    context.fillStyle = "#222328";
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.drawImage(decoded, 0, 0, canvas.width, canvas.height);
-    return await new Promise((resolve, reject) => {
-      canvas.toBlob(blob => blob ? resolve(blob) : reject(Error("Не удалось сохранить изображение.")), "image/jpeg", .82);
-    });
-  } finally { decoded.close(); }
+  decoded.close();
+  return file;
 }
 
 export function avatarData(file) {

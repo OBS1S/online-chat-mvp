@@ -32,7 +32,6 @@
   --slate-sent: #414650;
   --ink-sent: #313239;
   --composer: #1515193d;
-  --wallpaper-scrim: #1a1b20bc;
   --action: #ebecf0;
   --action-text: #191a1d;
   --action-hover: #fff;
@@ -71,7 +70,6 @@
   --slate-sent: #d6dfe8;
   --ink-sent: #dedee2;
   --composer: #f6f6f5;
-  --wallpaper-scrim: #ffffffe0;
   --action: #2b2e35;
   --action-text: #fff;
   --action-hover: #484b56;
@@ -235,9 +233,15 @@ textarea { resize: none; line-height: 22px; }
 .back { display: none; }
 .timeline { min-height: 0; flex: 1; overflow: hidden auto; overscroll-behavior: contain; padding: 17px 20px 21px; scrollbar-color: #707179 transparent; }
 #timeline.has-wallpaper {
-  background-image: linear-gradient(var(--wallpaper-scrim), var(--wallpaper-scrim)), var(--chat-wallpaper);
+  background-image: var(--chat-wallpaper);
   background-position: center; background-repeat: no-repeat; background-size: cover;
 }
+#timeline.has-wallpaper :is(.day, .hint, .older, .history-error) {
+  width: fit-content; max-width: 100%; padding: 5px 9px;
+  background: var(--canvas); border-radius: 8px;
+}
+#timeline.has-wallpaper .day { margin-inline: auto; }
+#timeline.has-wallpaper .day::before, #timeline.has-wallpaper .day::after { display: none; }
 .timeline:focus-visible { outline-offset: -2px; }
 .messages { display: grid; gap: 13px; }
 .day { display: flex; gap: 10px; align-items: center; font-size: .79rem; color: var(--muted); }
