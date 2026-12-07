@@ -94,7 +94,7 @@ export async function makeChatServer({
         });
         const response = await api(request, { address: req.socket.remoteAddress });
         res.writeHead(response.status, Object.fromEntries(response.headers));
-        res.end(await response.text());
+        res.end(Buffer.from(await response.arrayBuffer()));
         return;
       }
       const filename = url.pathname.slice(1) || "index.html";
@@ -106,7 +106,7 @@ export async function makeChatServer({
       res.writeHead(200, {
         "Content-Type": types[filename],
         "Cache-Control": "no-cache",
-        "Content-Security-Policy": "default-src 'self'; connect-src 'self' https:; img-src 'self' data: blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
+        "Content-Security-Policy": "default-src 'self'; connect-src 'self' https:; img-src 'self' data: blob:; media-src 'self' blob:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'"
       });
       res.end(req.method === "HEAD" ? undefined : content);
     } catch (error) {

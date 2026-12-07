@@ -44,7 +44,7 @@ test("New accounts start with isolated notes that persist across a restart", asy
     const register = await call(host, "/api/auth/register/", { body });
     assert.equal(register.status, 201);
     assert.equal(register.result.user.canInvite, false);
-    assert.equal(register.result.user.inviteCode, null);
+    assert.match(register.result.user.inviteCode, /^[0-9a-f]{12}$/);
     assert.match(register.headers.get("set-cookie"), /HttpOnly; SameSite=Lax/);
     const a = register.headers.get("set-cookie").split(";")[0];
     assert.equal((await call(host, "/api/auth/register/", { body })).status, 409);
@@ -104,7 +104,7 @@ test("The configured website can use a separate HTTPS API origin", async () => {
   }
 });
 
-test("Existing chat features remain available and new accounts cannot invite participants", async () => {
+test("Existing groups and private lists retain their invitation rules", async () => {
   const dir = await mkdtemp(join(tmpdir(), "line-chat-members-"));
   const databasePath = join(dir, "test.sqlite");
   const host = await start({ databasePath });
@@ -199,6 +199,61 @@ test("Existing chat features remain available and new accounts cannot invite par
   } finally {
     await host.stop();
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Group media stays private and unread cursors do not swallow newer messages", async () => {
+  const host = await start({ databasePath: ":memory:" });
+  try {
+    async function register(name) {
+      const {status, headers, result} = await call(host, "/api/auth/register/", {
+        body: {name, email: name + "@media.example.test", password: "example-2026"}
+      });
+      assert.equal(status, 201);
+      return { cookie: headers.get("set-cookie").split(";")[0], code: result.user.inviteCode };
+    }
+    const alice = await register("Alice");
+    const bob = await register("Bob");
+    const carol = await register("Carol");
+    const group = await call(host, "/api/chats/", { ...alice, body: { title: "Тестовая группа", group: true } });
+    assert.equal(group.result.chat.isGroup, 1);
+    const chatId = group.result.chat.id;
+    const chatPath = "/api/chats/" + chatId + "/";
+    assert.equal((await call(host, chatPath + "members/", { ...alice, body: {code: bob.code} })).status, 201);
+    const content = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDz8AAAAASUVORK5CYII=";
+    const upload = { media: { name: "test.png", type: "image/png", content } };
+    const sent = await call(host, chatPath + "messages/", { ...alice, body: upload });
+    assert.equal(sent.status, 201);
+    const id = sent.result.message.id;
+    assert.equal(sent.result.message.mediaType, "image/png");
+    assert.equal((await call(host, chatPath + "messages/", { ...alice, body: {
+      media: { ...upload.media, content: Buffer.from("not an image").toString("base64") }
+    } })).status, 415);
+    const older = await call(host, "/api/media/", bob);
+    assert.equal(older.result.items[0].mediaName, "test.png");
+    assert.deepEqual((await call(host, "/api/media/", carol)).result.items, []);
+    const download = "/api/media/" + chatId + "/" + id + "/";
+    assert.equal((await call(host, download, carol)).status, 404);
+    const binary = await fetch(host.url + download, { headers: { Cookie: bob.cookie } });
+    assert.equal(binary.headers.get("content-type"), "image/png");
+    assert.equal(Buffer.from(await binary.arrayBuffer()).toString("base64"), content);
+    const count = async credentials => (await call(host, "/api/chats/", credentials)).result.chats.find(chat => chat.id === chatId).unread;
+    assert.equal(await count(alice), 0);
+    assert.equal(await count(bob), 1);
+    await call(host, chatPath + "messages/", { ...alice, body: {text: "Новое сообщение"} });
+    await call(host, "/api/chats/read/", { ...bob, body: {chats: [{id: chatId, lastId: id}]} });
+    assert.equal(await count(bob), 1);
+    const history = await call(host, chatPath + "messages/", bob);
+    await call(host, "/api/chats/read/", { ...bob, body: {chats: [{id: chatId, lastId: history.result.messages.at(-1).id}]} });
+    assert.equal(await count(bob), 0);
+    const forward = await call(host, "/api/messages/", { ...bob, body: {forward: {chatId, messageId: id}} });
+    assert.equal(forward.status, 201);
+    assert.equal(forward.result.message.mediaName, "test.png");
+    await call(host, chatPath + "messages/" + id + "/", { ...alice, method:"DELETE" });
+    assert.equal((await call(host, download, bob)).status, 404);
+    assert.equal((await call(host, "/api/media/", bob)).result.items.length, 1);
+  } finally {
+    await host.stop();
   }
 });
 
