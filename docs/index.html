@@ -60,7 +60,15 @@
   </main>
 
   <main id="workspace" class="workspace glass" data-view="list" hidden>
-    <aside class="inbox" aria-labelledby="inbox-title">
+    <nav class="rail" aria-label="Разделы приложения">
+      <button id="rail-chats" class="tool tip tip-right" data-tip="Чаты" type="button" aria-label="Чаты" aria-current="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v13H9l-6 3V5Z"/><path d="M7 9h10m-10 4h7"/></svg><span id="rail-unread" class="rail-badge" hidden></span></button>
+      <div class="rail-bottom">
+        <button id="rail-media" class="tool tip tip-right" data-tip="Медиафайлы" type="button" aria-label="Медиафайлы"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="15" height="15" rx="2"/><path d="M3 8v12a1 1 0 0 0 1 1h12m-7-7 3-4 3 3 2-2 2 3"/><circle cx="16" cy="7" r="1"/></svg></button>
+        <button id="profile" class="tool tip tip-right" data-tip="Профиль" type="button" aria-label="Профиль"><span id="profile-avatar" class="avatar" aria-hidden="true"></span></button>
+      </div>
+    </nav>
+    <aside class="inbox" aria-label="Боковая панель">
+      <div id="chat-sidebar" class="chat-sidebar">
       <div class="inbox-head">
         <h1 id="inbox-title">Чаты</h1>
         <div class="inbox-tools">
@@ -89,6 +97,160 @@
         <p id="no-rooms" class="hint" hidden>Чаты не найдены.</p>
         <p id="list-error" class="error" role="alert" hidden></p>
       </nav>
+      </div>
+      <section class="side-panel" id="new-chat-panel" aria-labelledby="new-chat-panel-heading" hidden>
+      <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="new-chat-panel-heading" tabindex="-1">Новый чат</h2></div>
+
+      <label class="sr-only" for="contact-search">Поиск контактов</label>
+      <input id="contact-search" type="search" placeholder="Поиск по имени" maxlength="60">
+      <div class="contact-actions">
+        <button id="new-group-inline" type="button" class="settings-link"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-12h6m-3-3v6"/></svg><span>Новая группа</span></button>
+        <button id="new-contact" type="button" class="settings-link"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="7" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-12h6m-3-3v6"/></svg><span>Новый контакт</span></button>
+      </div>
+      <ul class="panel-list" id="contact-list"></ul>
+      <p class="hint" id="contact-empty" hidden>Контакты не найдены.</p>
+      <p class="error" id="contact-error" role="alert" hidden></p>
+    </section>
+<section class="side-panel" id="contact-panel" aria-labelledby="contact-panel-heading" hidden>
+      <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="contact-panel-heading" tabindex="-1">Новый контакт</h2></div>
+
+      <form id="contact-form">
+        <label>Код участника <input id="contact-code" name="code" minlength="12" maxlength="12" autocomplete="off" spellcheck="false" required></label>
+        <p class="muted">Попросите собеседника скопировать код из профиля.</p>
+        <label>Имя контакта <input name="name" maxlength="32" placeholder="Как в профиле" autocomplete="off"></label>
+        <p id="contact-form-error" class="error" role="alert" hidden></p>
+        <button class="primary" type="submit">Сохранить контакт</button>
+      </form>
+    </section>
+<section class="side-panel" id="group-panel" aria-labelledby="group-panel-heading" hidden>
+      <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="group-panel-heading" tabindex="-1">Новая группа</h2></div>
+
+      <form id="group-form">
+        <label>Название <input id="group-title" name="title" maxlength="60" required></label>
+        <label>Найти участника <input id="group-search" type="search" maxlength="60" placeholder="Поиск по имени"></label>
+        <button id="group-add-contact" type="button" class="plain">Новый контакт</button>
+        <ul class="panel-list" id="group-list"></ul>
+        <p class="hint" id="group-empty" hidden>Контакты не найдены.</p>
+        <p class="muted" id="group-selected" aria-live="polite"></p>
+        <p class="error" id="group-error" role="alert" hidden></p>
+        <button id="group-submit" class="primary" type="submit" disabled>Создать группу</button>
+      </form>
+    </section>
+<section class="side-panel" id="room-search-panel" aria-labelledby="room-search-panel-heading" hidden>
+      <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="room-search-panel-heading" tabindex="-1">Поиск по чату</h2></div>
+
+      <form id="room-search-form">
+        <label class="sr-only" for="room-query">Текст сообщения</label>
+        <div class="search-controls"><input id="room-query" type="search" placeholder="Текст сообщения или имя файла" maxlength="100" required><button class="tool" type="submit" aria-label="Найти"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg></button></div>
+      </form>
+      <p id="room-search-error" class="error" role="alert" hidden></p>
+      <p id="room-search-empty" class="hint" hidden>Совпадений нет.</p>
+      <ul class="panel-list" id="room-results"></ul>
+      <button id="room-search-more" type="button" class="plain" hidden>Ещё результаты</button>
+    </section>
+<section class="side-panel" id="room-preferences-panel" aria-labelledby="room-preferences-panel-heading" hidden>
+      <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="room-preferences-panel-heading" tabindex="-1">Настройки чата</h2></div>
+
+      <p id="room-preferences-error" class="error" role="alert" hidden></p>
+      <label class="setting-row" id="room-mute-row"><input id="room-muted" type="checkbox">Без звука</label>
+      <label class="setting-row" id="room-favorite-row"><input id="room-favorite" type="checkbox">В избранном</label>
+      <label id="room-theme-row">Тема чата <select id="room-theme"><option value="graphite">Графит</option><option value="slate">Сланец</option><option value="ink">Уголь</option></select></label>
+    </section>
+<section class="side-panel" id="room-action-panel" aria-labelledby="room-action-panel-heading" hidden>
+      <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="room-action-panel-heading" tabindex="-1">Действие с чатом</h2></div>
+
+      <p id="room-action-caption" class="muted"></p>
+      <form id="room-action-form">
+        <p id="room-action-error" class="error" role="alert" hidden></p>
+        <button id="room-action-submit" class="primary" type="submit">Подтвердить</button>
+      </form>
+    </section>
+    <section id="media-view" class="side-panel media-view" aria-labelledby="media-title" hidden>
+      <header class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="media-title" tabindex="-1">Медиафайлы</h2></header>
+      <div class="media-content">
+        <p id="media-error" class="error" role="alert" hidden></p>
+        <p id="media-empty" class="hint" hidden>Здесь появятся изображения и видео из ваших чатов.</p>
+        <ul id="media-grid" class="media-grid"></ul>
+        <button id="media-more" class="plain" type="button" hidden>Загрузить ещё</button>
+      </div>
+    </section>
+  <section hidden id="settings-dialog" class="side-panel settings-dialog" aria-labelledby="settings-title">
+    <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="settings-title"></h2></div>
+    <label class="sr-only" for="settings-search">Поиск по настройкам</label>
+    <input id="settings-search" type="search" placeholder="Поиск по настройкам">
+    <div id="settings-avatar" class="avatar avatar-large" aria-hidden="true"></div>
+    <div class="settings-links">
+      <button class="settings-link" id="settings-profile" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="9" r="3"/><path d="M6 19a6 6 0 0 1 12 0"/></svg><span><strong>Профиль</strong><small>Имя и фото профиля</small></span></button>
+      <button class="settings-link" id="settings-chats" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v13H9l-6 3V5Z"/><path d="M7 9h10m-10 4h7"/></svg><span><strong>Чаты</strong><small>Вид списка и отправка сообщений</small></span></button>
+      <button class="settings-link" id="settings-notifications" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3Zm5 3h4"/></svg><span><strong>Уведомления</strong><small>Звук новых сообщений</small></span></button>
+    </div>
+    <p id="settings-empty" class="hint" hidden>Ничего не найдено.</p>
+  </section>
+  <section hidden id="chat-settings" class="side-panel" aria-labelledby="chat-settings-title">
+    <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="chat-settings-title">Чаты</h2></div>
+    <label class="setting-row"><input id="compact-setting" type="checkbox">Компактный список чатов</label>
+    <label class="setting-row"><input id="enter-setting" type="checkbox">Отправлять по Enter с клавиатуры</label>
+  </section>
+  <section hidden id="notification-settings" class="side-panel" aria-labelledby="notifications-title">
+    <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="notifications-title">Уведомления</h2></div>
+    <label class="setting-row"><input id="sound-setting" type="checkbox">Звук новых сообщений в открытой вкладке</label>
+  </section>
+  <section hidden id="media-dialog" class="side-panel media-dialog" aria-labelledby="media-file-title">
+    <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="media-file-title"></h2></div>
+    <p id="media-file-error" class="error" role="alert" hidden></p>
+    <div id="media-player"></div>
+    <a id="media-download" class="plain" hidden>Скачать</a>
+  </section>
+
+  <section hidden id="profile-dialog" class="side-panel" aria-labelledby="profile-title">
+    <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="profile-title">Профиль</h2></div>
+    <form id="profile-form">
+      <div id="avatar-preview" class="avatar avatar-large" aria-hidden="true"></div>
+      <label>Аватар<input id="profile-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
+      <button id="reset-avatar" class="plain" type="button">Убрать аватар</button>
+      <label>Ник<input id="profile-nick" name="name" maxlength="32" required></label>
+      <p class="muted" id="profile-email"></p>
+      <div class="invite-code" id="invite-code-box" hidden><div><strong>Код участника</strong><small>Передайте код тому, кто добавит вас в чат.</small></div><code id="my-code"></code><button id="copy-code" class="plain" type="button">Копировать</button></div>
+      <p id="profile-error" class="error" role="alert" hidden></p>
+      <button class="primary" type="submit">Сохранить</button>
+    </form>
+  </section>
+  <section hidden id="title-dialog" class="side-panel" aria-labelledby="title-heading">
+    <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="title-heading">Новый чат</h2></div>
+    <form id="title-form">
+      <label>Название<input id="title-input" name="title" maxlength="60" required></label>
+      <p id="title-error" class="error" role="alert" hidden></p>
+      <button class="primary" type="submit">Сохранить</button>
+    </form>
+  </section>
+  <section hidden id="info-dialog" class="side-panel" aria-labelledby="info-heading">
+    <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="info-heading">О чате</h2></div>
+    <div class="contact-summary"><span class="avatar avatar-large" id="info-avatar" aria-hidden="true"></span><h3 id="info-name"></h3></div>
+    <div class="contact-actions"><button class="settings-link" id="room-media" type="button">Медиафайлы чата</button><button class="settings-link" id="info-preferences" type="button">Избранное и уведомления</button></div>
+    <button id="rename" class="plain" type="button" hidden>Переименовать</button>
+    <p id="personal-notes-note" class="muted" hidden>Эти заметки видны только вам.</p>
+    <ul id="members" class="members" aria-label="Участники"></ul>
+    <form id="invite-form" hidden>
+      <label>Код участника<input id="invite-code" name="code" minlength="12" maxlength="12" spellcheck="false" autocomplete="off" required></label>
+      <button class="primary" type="submit">Добавить участника</button>
+    </form>
+    <p id="info-error" class="error" role="alert" hidden></p>
+    <p id="info-status" class="muted" role="status"></p>
+  </section>
+  <section hidden id="delete-dialog" class="side-panel" aria-labelledby="delete-title">
+    <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="delete-title">Удалить сообщение?</h2></div>
+    <form id="delete-form"><p id="delete-error" class="error" role="alert" hidden></p><button class="primary" type="submit">Удалить</button></form>
+  </section>
+  <section hidden id="forward-dialog" class="side-panel" aria-labelledby="forward-title">
+    <div class="side-head"><button class="tool" data-close type="button" aria-label="Назад"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="m14 5-7 7 7 7M7 12h13"/></svg></button><h2 id="forward-title">Переслать сообщение</h2></div>
+    <form id="forward-form">
+      <label for="forward-to">Куда переслать</label>
+      <select id="forward-to" name="destination" required></select>
+      <p class="muted">Получатели увидят текст сообщения и имя его автора.</p>
+      <p id="forward-error" class="error" role="alert" hidden></p>
+      <button class="primary" type="submit">Переслать</button>
+    </form>
+  </section>
     </aside>
 
     <section id="conversation" class="conversation" aria-labelledby="room-title">
@@ -96,16 +258,32 @@
       <div id="room" class="room" hidden>
         <header class="room-head">
           <button id="back" class="icon back" type="button" aria-label="Назад к списку чатов">‹</button>
+          <span id="room-avatar" class="avatar" aria-hidden="true"></span>
           <div class="truncate"><h2 id="room-title" tabindex="-1"></h2><p id="room-type" class="muted"></p></div>
-          <button id="room-info" class="plain room-info" type="button">О чате</button>
+          <div class="room-tools">
+            <button id="room-search" class="tool tip" data-tip="Поиск по чату" type="button" aria-label="Поиск по чату"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 4 4"/></svg></button>
+            <button id="room-menu-toggle" class="tool tip" data-tip="Меню чата" type="button" aria-label="Меню чата" aria-expanded="false" aria-controls="room-menu"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="12" cy="19" r="1"/></svg></button>
+            <div class="chat-menu room-menu" id="room-menu" hidden>
+              <button id="room-info" type="button">Данные чата</button>
+              <button id="room-mute" type="button">Без звука</button>
+              <button id="room-theme-button" type="button">Тема чата</button>
+              <button id="room-favorite-button" type="button">Добавить в избранное</button>
+              <button id="room-close" type="button">Закрыть чат</button>
+              <button id="room-block" type="button" hidden>Заблокировать</button>
+              <button class="danger" id="room-clear" type="button">Очистить чат</button>
+              <button class="danger" id="room-delete" type="button">Удалить чат</button>
+            </div>
+          </div>
         </header>
         <div id="timeline" class="timeline" tabindex="0" aria-label="История сообщений">
           <p id="loading" class="hint" role="status" hidden>Загружаем сообщения…</p>
           <div id="history-error" class="error history-error" role="alert" hidden><span id="history-error-text"></span><button id="retry" type="button" class="plain">Повторить</button></div>
+          <button id="room-latest" type="button" class="plain older" hidden>К новым сообщениям</button>
           <button id="older" type="button" class="plain older" hidden>Загрузить предыдущие</button>
           <p id="empty" class="hint" hidden>Здесь пока нет сообщений.</p>
           <ol id="messages" class="messages"></ol>
         </div>
+        <p id="room-blocked" class="hint" hidden>Контакт заблокирован. Разблокируйте его, чтобы отправлять сообщения.</p>
         <form id="composer" class="composer">
           <div id="editing" class="editing" hidden><span>Редактирование сообщения</span><button id="cancel-edit" class="plain" type="button">Отмена</button></div>
           <div class="compose-row">
@@ -122,101 +300,9 @@
       </div>
     </section>
 
-    <section id="media-view" class="media-view" aria-labelledby="media-title" hidden>
-      <header class="room-head"><h2 id="media-title" tabindex="-1">Медиафайлы</h2></header>
-      <div class="media-content">
-        <p id="media-error" class="error" role="alert" hidden></p>
-        <p id="media-empty" class="hint" hidden>Здесь появятся изображения и видео из ваших чатов.</p>
-        <ul id="media-grid" class="media-grid"></ul>
-        <button id="media-more" class="plain" type="button" hidden>Загрузить ещё</button>
-      </div>
-    </section>
 
-    <nav class="rail" aria-label="Разделы приложения">
-      <button id="rail-chats" class="tool tip tip-left" data-tip="Чаты" type="button" aria-label="Чаты" aria-current="true"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v13H9l-6 3V5Z"/><path d="M7 9h10m-10 4h7"/></svg><span id="rail-unread" class="rail-badge" hidden></span></button>
-      <div class="rail-bottom">
-        <button id="rail-media" class="tool tip tip-left" data-tip="Медиафайлы" type="button" aria-label="Медиафайлы"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="3" width="15" height="15" rx="2"/><path d="M3 8v12a1 1 0 0 0 1 1h12m-7-7 3-4 3 3 2-2 2 3"/><circle cx="16" cy="7" r="1"/></svg></button>
-        <button id="profile" class="tool tip tip-left" data-tip="Профиль" type="button" aria-label="Профиль"><span id="profile-avatar" class="avatar" aria-hidden="true"></span></button>
-      </div>
-    </nav>
   </main>
 
-  <dialog id="settings-dialog" class="glass settings-dialog" aria-labelledby="settings-title">
-    <div class="dialog-head"><h2 id="settings-title"></h2><button class="tool" data-close type="button" aria-label="Закрыть">×</button></div>
-    <label class="sr-only" for="settings-search">Поиск по настройкам</label>
-    <input id="settings-search" type="search" placeholder="Поиск по настройкам">
-    <div id="settings-avatar" class="avatar avatar-large" aria-hidden="true"></div>
-    <div class="settings-links">
-      <button class="settings-link" id="settings-profile" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="9" r="3"/><path d="M6 19a6 6 0 0 1 12 0"/></svg><span><strong>Профиль</strong><small>Имя и фото профиля</small></span></button>
-      <button class="settings-link" id="settings-chats" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v13H9l-6 3V5Z"/><path d="M7 9h10m-10 4h7"/></svg><span><strong>Чаты</strong><small>Вид списка и отправка сообщений</small></span></button>
-      <button class="settings-link" id="settings-notifications" type="button"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17h14l-2-3V9a5 5 0 0 0-10 0v5l-2 3Zm5 3h4"/></svg><span><strong>Уведомления</strong><small>Звук новых сообщений</small></span></button>
-    </div>
-    <p id="settings-empty" class="hint" hidden>Ничего не найдено.</p>
-  </dialog>
-  <dialog id="chat-settings" class="glass" aria-labelledby="chat-settings-title">
-    <div class="dialog-head"><h2 id="chat-settings-title">Чаты</h2><button class="tool" data-close type="button" aria-label="Закрыть">×</button></div>
-    <label class="setting-row"><input id="compact-setting" type="checkbox">Компактный список чатов</label>
-    <label class="setting-row"><input id="enter-setting" type="checkbox">Отправлять по Enter с клавиатуры</label>
-  </dialog>
-  <dialog id="notification-settings" class="glass" aria-labelledby="notifications-title">
-    <div class="dialog-head"><h2 id="notifications-title">Уведомления</h2><button class="tool" data-close type="button" aria-label="Закрыть">×</button></div>
-    <label class="setting-row"><input id="sound-setting" type="checkbox">Звук новых сообщений в открытой вкладке</label>
-  </dialog>
-  <dialog id="media-dialog" class="glass media-dialog" aria-labelledby="media-file-title">
-    <div class="dialog-head"><h2 id="media-file-title"></h2><button class="tool" data-close type="button" aria-label="Закрыть">×</button></div>
-    <p id="media-file-error" class="error" role="alert" hidden></p>
-    <div id="media-player"></div>
-    <a id="media-download" class="plain" hidden>Скачать</a>
-  </dialog>
-
-  <dialog id="profile-dialog" class="glass" aria-labelledby="profile-title">
-    <div class="dialog-head"><h2 id="profile-title">Профиль</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
-    <form id="profile-form">
-      <div id="avatar-preview" class="avatar avatar-large" aria-hidden="true"></div>
-      <label>Аватар<input id="profile-file" type="file" accept="image/jpeg,image/png,image/webp"></label>
-      <button id="reset-avatar" class="plain" type="button">Убрать аватар</button>
-      <label>Ник<input id="profile-nick" name="name" maxlength="32" required></label>
-      <p class="muted" id="profile-email"></p>
-      <div class="invite-code" id="invite-code-box" hidden><div><strong>Код участника</strong><small>Передайте код тому, кто добавит вас в чат.</small></div><code id="my-code"></code><button id="copy-code" class="plain" type="button">Копировать</button></div>
-      <p id="profile-error" class="error" role="alert" hidden></p>
-      <button class="primary" type="submit">Сохранить</button>
-    </form>
-  </dialog>
-  <dialog id="title-dialog" class="glass" aria-labelledby="title-heading">
-    <div class="dialog-head"><h2 id="title-heading">Новый чат</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
-    <form id="title-form">
-      <label>Название<input id="title-input" name="title" maxlength="60" required></label>
-      <p id="title-error" class="error" role="alert" hidden></p>
-      <button class="primary" type="submit">Сохранить</button>
-    </form>
-  </dialog>
-  <dialog id="info-dialog" class="glass" aria-labelledby="info-heading">
-    <div class="dialog-head"><h2 id="info-heading">О чате</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
-    <h3 id="info-name"></h3>
-    <button id="rename" class="plain" type="button" hidden>Переименовать</button>
-    <p id="personal-notes-note" class="muted" hidden>Эти заметки видны только вам.</p>
-    <ul id="members" class="members" aria-label="Участники"></ul>
-    <form id="invite-form" hidden>
-      <label>Код участника<input id="invite-code" name="code" minlength="12" maxlength="12" spellcheck="false" autocomplete="off" required></label>
-      <button class="primary" type="submit">Добавить участника</button>
-    </form>
-    <p id="info-error" class="error" role="alert" hidden></p>
-    <p id="info-status" class="muted" role="status"></p>
-  </dialog>
-  <dialog id="delete-dialog" class="glass" aria-labelledby="delete-title">
-    <div class="dialog-head"><h2 id="delete-title">Удалить сообщение?</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
-    <form id="delete-form"><p id="delete-error" class="error" role="alert" hidden></p><button class="primary" type="submit">Удалить</button></form>
-  </dialog>
-  <dialog id="forward-dialog" class="glass" aria-labelledby="forward-title">
-    <div class="dialog-head"><h2 id="forward-title">Переслать сообщение</h2><button class="icon" data-close type="button" aria-label="Закрыть">×</button></div>
-    <form id="forward-form">
-      <label for="forward-to">Куда переслать</label>
-      <select id="forward-to" name="destination" required></select>
-      <p class="muted">Получатели увидят текст сообщения и имя его автора.</p>
-      <p id="forward-error" class="error" role="alert" hidden></p>
-      <button class="primary" type="submit">Переслать</button>
-    </form>
-  </dialog>
-  <noscript>Для работы чата нужен JavaScript.</noscript>
+<noscript>Для работы чата нужен JavaScript.</noscript>
 </body>
 </html>
