@@ -225,23 +225,27 @@ textarea { resize: none; line-height: 22px; }
 .room-head:has(.room-tools) { position: relative; z-index: 4; }
 .room-tools .room-menu { right: 12px; max-height: min(390px, 65dvh); overflow: hidden auto; }
 .room-menu .danger { color: var(--danger); }
-.room[data-theme="slate"] .timeline { background: var(--slate); }
-.room[data-theme="ink"] .timeline { background: var(--ink); }
+.room[data-theme="slate"] .history-pane { background-color: var(--slate); }
+.room[data-theme="ink"] .history-pane { background-color: var(--ink); }
 .room[data-theme="slate"] .message.mine article { background: var(--slate-sent); }
 .room[data-theme="ink"] .message.mine article { background: var(--ink-sent); }
 .favorite-marker { color: var(--muted); font-size: .76rem; flex: none; }
 .back { display: none; }
-.timeline { min-height: 0; flex: 1; overflow: hidden auto; overscroll-behavior: contain; padding: 17px 20px 21px; scrollbar-color: #707179 transparent; }
-#timeline.has-wallpaper {
+.history-pane { display: flex; flex: 1; min-height: 0; min-width: 0; }
+.timeline {
+  min-width: 0; min-height: 0; flex: 1; overflow: hidden auto; overscroll-behavior: contain;
+  padding: 17px 20px 21px; scrollbar-width: thin; scrollbar-color: #707179 transparent;
+}
+.history-pane.has-wallpaper {
   background-image: var(--chat-wallpaper);
   background-position: center; background-repeat: no-repeat; background-size: cover;
 }
-#timeline.has-wallpaper :is(.day, .hint, .older, .history-error) {
+.history-pane.has-wallpaper :is(.day, .hint, .older, .history-error) {
   width: fit-content; max-width: 100%; padding: 5px 9px;
   background: var(--canvas); border-radius: 8px;
 }
-#timeline.has-wallpaper .day { margin-inline: auto; }
-#timeline.has-wallpaper .day::before, #timeline.has-wallpaper .day::after { display: none; }
+.history-pane.has-wallpaper .day { margin-inline: auto; }
+.history-pane.has-wallpaper .day::before, .history-pane.has-wallpaper .day::after { display: none; }
 .timeline:focus-visible { outline-offset: -2px; }
 .messages { display: grid; gap: 13px; }
 .day { display: flex; gap: 10px; align-items: center; font-size: .79rem; color: var(--muted); }

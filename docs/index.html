@@ -368,13 +368,15 @@
           <ul id="pinned-list" class="panel-list pin-list" hidden></ul>
         </section>
         <p id="message-action-error" class="error message-action-error" role="alert" hidden></p>
-        <div id="timeline" class="timeline" tabindex="0" aria-label="История сообщений">
-          <p id="loading" class="hint" role="status" hidden>Загружаем сообщения…</p>
-          <div id="history-error" class="error history-error" role="alert" hidden><span id="history-error-text"></span><button id="retry" type="button" class="plain">Повторить</button></div>
-          <button id="room-latest" type="button" class="plain older" hidden>К новым сообщениям</button>
-          <button id="older" type="button" class="plain older" hidden>Загрузить предыдущие</button>
-          <p id="empty" class="hint" hidden>Здесь пока нет сообщений.</p>
-          <ol id="messages" class="messages"></ol>
+        <div id="history-pane" class="history-pane">
+          <div id="timeline" class="timeline" tabindex="0" aria-label="История сообщений">
+            <p id="loading" class="hint" role="status" hidden>Загружаем сообщения…</p>
+            <div id="history-error" class="error history-error" role="alert" hidden><span id="history-error-text"></span><button id="retry" type="button" class="plain">Повторить</button></div>
+            <button id="room-latest" type="button" class="plain older" hidden>К новым сообщениям</button>
+            <button id="older" type="button" class="plain older" hidden>Загрузить предыдущие</button>
+            <p id="empty" class="hint" hidden>Здесь пока нет сообщений.</p>
+            <ol id="messages" class="messages"></ol>
+          </div>
         </div>
         <p id="room-blocked" class="hint" hidden>Контакт заблокирован. Разблокируйте его, чтобы отправлять сообщения.</p>
         <form id="composer" class="composer">

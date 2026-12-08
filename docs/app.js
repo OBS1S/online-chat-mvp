@@ -1420,10 +1420,10 @@ function syncWallpaperControls() {
 function showWallpaper(blob) {
   if (wallpaperURL) URL.revokeObjectURL(wallpaperURL);
   wallpaperURL = blob ? URL.createObjectURL(blob) : "";
-  const timeline = el("timeline");
-  if (wallpaperURL) timeline.style.setProperty("--chat-wallpaper", 'url("' + wallpaperURL + '")');
-  else timeline.style.removeProperty("--chat-wallpaper");
-  timeline.classList.toggle("has-wallpaper", Boolean(wallpaperURL));
+  const pane = el("history-pane");
+  if (wallpaperURL) pane.style.setProperty("--chat-wallpaper", 'url("' + wallpaperURL + '")');
+  else pane.style.removeProperty("--chat-wallpaper");
+  pane.classList.toggle("has-wallpaper", Boolean(wallpaperURL));
   syncWallpaperControls();
 }
 async function refreshWallpaper() {
